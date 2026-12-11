@@ -62,7 +62,7 @@ const API_BASE = "https://reebok-api.investmentreal95.workers.dev";
   const response=await fetch("/logo.b64",{cache:"force-cache"});
   if(!response.ok)throw new Error("Logo asset unavailable");
   const encoded=(await response.text()).trim();
-  const imageUrl="data:image/jpeg;base64,"+encoded;
+  const imageUrl="data:image/webp;base64,"+encoded;
   document.querySelectorAll(".brand-logo").forEach(img=>img.src=imageUrl);
   $("auth").style.setProperty("--brand-image",'url("'+imageUrl+'")');
  }catch(error){console.warn("Reebok logo could not be loaded:",error);}
