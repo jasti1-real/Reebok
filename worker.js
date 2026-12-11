@@ -39,7 +39,7 @@ function cors(response, origin) {
 async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname, method = req.method;
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": req.headers.get("origin") || "*", "access-control-allow-headers": "content-type,authorization", "access-control-allow-methods": "GET,POST,OPTIONS" } });
-  if (path === "/health") return json({ service: "reebok-api", status: "ok", payments: "not_configured" });
+  if (path === "/health") return json({ service: "reebok-api", status: "ok", payments: env.MARZPAY_API_KEY && env.MARZPAY_API_SECRET && env.MARZPAY_WEBHOOK_SECRET ? "configured" : "not_configured" });
   if (path === "/api/products" && method === "GET") {
     const { results } = await env.DB.prepare("SELECT id,name,price_ugx,daily_claim_ugx,duration_days,active FROM products ORDER BY id").all();
     return json({ products: results, note: "All return figures are unverified claims and are not active or guaranteed." });
@@ -111,19 +111,23 @@ async function marzWebhook(req, env) {
   let event; try { event=JSON.parse(raw); } catch { return fail("Invalid payload."); }
   const ref=event?.transaction?.reference, status=event?.transaction?.status, type=event?.event_type;
   if (!ref || !type) return fail("Missing event reference.");
+  let completedTx = null;
+  if (type==="collection.completed" && status==="completed") {
+    completedTx = await env.DB.prepare("SELECT id,user_id,amount_ugx FROM transactions WHERE idempotency_key=? AND status='processing'").bind(ref).first();
+    const paidAmount = Number(event?.transaction?.amount?.raw);
+    const currency = event?.transaction?.amount?.currency;
+    if (!completedTx || !Number.isSafeInteger(paidAmount) || paidAmount !== completedTx.amount_ugx || currency !== "UGX") return fail("Webhook payment does not match the pending deposit.", 409);
+  }
   const existing=await env.DB.prepare("SELECT id FROM webhook_events WHERE event_reference=?").bind(ref+":"+type).first();
   if (existing) return json({received:true,duplicate:true});
   await env.DB.prepare("INSERT INTO webhook_events(id,provider,event_reference,payload_json,created_at,processed_at) VALUES(?,'marzpay',?,?,?,?)").bind(uuid(),ref+":"+type,raw,now(),now()).run();
-  if (type==="collection.completed" && status==="completed") {
-    const tx = await env.DB.prepare("SELECT id,user_id,amount_ugx FROM transactions WHERE idempotency_key=? AND status='processing'").bind(ref).first();
-    if (tx) {
-      const stamp = now();
-      await env.DB.batch([
-        env.DB.prepare("UPDATE transactions SET status='completed',completed_at=? WHERE id=? AND status='processing'").bind(stamp,tx.id),
-        env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx+?,updated_at=? WHERE user_id=?").bind(tx.amount_ugx,stamp,tx.user_id),
-        env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) VALUES(?,?,?,'deposit',?,?)").bind(uuid(),tx.user_id,tx.id,tx.amount_ugx,stamp)
-      ]);
-    }
+  if (completedTx) {
+    const stamp = now();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE transactions SET status='completed',completed_at=? WHERE id=? AND status='processing'").bind(stamp,completedTx.id),
+      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx+?,updated_at=? WHERE user_id=?").bind(completedTx.amount_ugx,stamp,completedTx.user_id),
+      env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) VALUES(?,?,?,'deposit',?,?)").bind(uuid(),completedTx.user_id,completedTx.id,completedTx.amount_ugx,stamp)
+    ]);
   } else if (type==="collection.failed" || type==="collection.cancelled") {
     await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=? WHERE idempotency_key=? AND status='processing'").bind(now(),ref).run();
   }
