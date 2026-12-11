@@ -38,6 +38,11 @@ function cors(response, origin) {
 }
 async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname, method = req.method;
+  // Send visitors from the Worker root to the public Reebok Pages website.
+  // API routes such as /api/* and /health remain on this Worker.
+  if (path === "/" && method === "GET") {
+    return Response.redirect("https://reebok-41e.pages.dev/", 302);
+  }
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": req.headers.get("origin") || "*", "access-control-allow-headers": "content-type,authorization", "access-control-allow-methods": "GET,POST,OPTIONS" } });
   if (path === "/health") return json({ service: "reebok-api", status: "ok", payments: env.MARZPAY_API_KEY && env.MARZPAY_API_SECRET && env.MARZPAY_WEBHOOK_SECRET ? "configured" : "not_configured" });
   if (path === "/api/products" && method === "GET") {
