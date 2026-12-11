@@ -56,38 +56,70 @@
 </div>
 <div id="modalRoot"></div>
 <script>
-const PRODUCTS=[
- {n:1,price:15000,daily:5000,days:60},{n:2,price:30000,daily:10000,days:45},{n:3,price:60000,daily:20000,days:30},{n:4,price:120000,daily:30000,days:15},{n:5,price:250000,daily:62500,days:15},{n:6,price:500000,daily:125000,days:15},{n:7,price:1000000,daily:250000,days:10}
-];
-let user=null,installPrompt=null;
-const money=n=>'UGX '+Number(n||0).toLocaleString('en-US');
-const storeKey='reebok_demo_users_v1';
-function users(){try{return JSON.parse(localStorage.getItem(storeKey)||'{}')}catch{return {}}}
-function saveUsers(v){localStorage.setItem(storeKey,JSON.stringify(v))}
-function showAuth(which){document.getElementById('registerForm').classList.toggle('hidden',which!=='register');document.getElementById('loginForm').classList.toggle('hidden',which!=='login');document.getElementById('authMsg').textContent=''}
-function register(){const name=regName.value.trim(),phone=regPhone.value.trim(),pass=regPass.value,confirm=regConfirm.value;if(!name||!phone||!pass||!confirm)return msg('Please complete all required fields.');if(!/^[+0-9 ]{9,15}$/.test(phone))return msg('Enter a valid telephone number.');if(pass.length<6)return msg('Password must be at least 6 characters.');if(pass!==confirm)return msg('Passwords do not match.');const all=users();if(Object.values(all).some(x=>x.phone===phone||x.name.toLowerCase()===name.toLowerCase()))return msg('That username or telephone number is already registered.');const code='RB'+Math.random().toString(36).slice(2,8).toUpperCase();const u={name,phone,pass,code,balance:0,deposited:0,withdrawn:0,earned:0,refEarned:0,transactions:[],active:[],referrals:[],created:new Date().toISOString(),ref:regRef.value.trim()};all[phone]=u;saveUsers(all);msg('Account created. This demo does not issue a real welcome bonus.');enter(u)}
-function msg(s){document.getElementById('authMsg').textContent=s}
-function login(){const key=loginUser.value.trim(),pass=loginPass.value,all=users();const u=Object.values(all).find(x=>(x.phone===key||x.name.toLowerCase()===key.toLowerCase())&&x.pass===pass);if(!u)return msg('Login details are incorrect.');enter(u)}
-function enter(u){user=u;localStorage.setItem('reebok_demo_session',u.phone);document.getElementById('auth').classList.add('hidden');document.getElementById('app').classList.remove('hidden');render();go('home')}
-function reloadUser(){const all=users();user=all[user.phone];if(user)saveUsers(all)}
-function persist(){const all=users();all[user.phone]=user;saveUsers(all)}
-function logout(){localStorage.removeItem('reebok_demo_session');user=null;document.getElementById('app').classList.add('hidden');document.getElementById('auth').classList.remove('hidden');showAuth('login')}
-function go(tab){['home','products','referrals','account'].forEach(t=>{document.getElementById(t+'Page').classList.toggle('hidden',t!==tab)});document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));window.scrollTo({top:0,behavior:'smooth'})}
-function invite(){return location.origin+location.pathname+'?ref='+user.code}
-function copyInvite(){navigator.clipboard?.writeText(invite()).then(()=>alert('Invitation link copied.')).catch(()=>prompt('Copy your invitation link:',invite()))}
-function render(){if(!user)return;document.getElementById('topUser').textContent=user.name;document.getElementById('topAvatar').textContent=user.name[0].toUpperCase();document.getElementById('welcomeName').textContent=user.name;document.getElementById('today').textContent=new Date().toLocaleDateString();['homeInvite','refInvite'].forEach(id=>document.getElementById(id).textContent=invite());sBalance.textContent=money(user.balance);sDeposit.textContent=money(user.deposited);sToday.textContent=money(0);sReferral.textContent=money(user.refEarned);sEarned.textContent=money(user.earned);sWithdraw.textContent=money(user.withdrawn);accName.textContent=profileName.textContent=user.name;accPhone.textContent=profilePhone.textContent=user.phone;accBalance.textContent=money(user.balance);accEarned.textContent=money(user.earned);document.getElementById('profilePic').textContent=user.photo?'':user.name[0].toUpperCase();if(user.photo)document.getElementById('profilePic').innerHTML='<img src="'+user.photo+'">';renderProducts();renderLedger();renderRefs();document.getElementById('activeProducts').innerHTML=user.active.length?user.active.map(p=>'<div class="rowline"><b>Watch Machine '+p.n+'</b><span class="muted">Purchased '+new Date(p.date).toLocaleDateString()+'</span></div>').join(''):'You have no active products yet.'}
-function renderProducts(){document.getElementById('productGrid').innerHTML=PRODUCTS.map(p=>'<article class="product"><div class="product-photo">Watch Machine '+p.n+' photo</div><h3>Watch Machine '+p.n+'</h3><div class="product-meta"><div>Price<b>'+money(p.price)+'</b></div><div>Daily income<b>'+money(p.daily)+'</b></div><div>Duration<b>'+p.days+' days</b></div><div>Total return<b>'+money(p.daily*p.days)+'</b></div></div><button class="primary" onclick="buy('+p.n+')">Purchase</button></article>').join('')+[8,9,10].map(n=>'<article class="product"><div class="product-photo">Watch Machine '+n+' photo</div><h3>Watch Machine '+n+'</h3><p class="muted">Price, daily income and duration not yet provided.</p><button class="secondary full" disabled>Details coming soon</button></article>').join('')}
-function buy(n){const p=PRODUCTS.find(x=>x.n===n);if(!p)return;if(user.balance<p.price)return alert('Insufficient demo balance. Add-funds flow is not connected to a real payment provider yet.');if(!confirm('Purchase Watch Machine '+n+' for '+money(p.price)+'?'))return;user.balance-=p.price;user.active.push({n,date:new Date().toISOString()});user.transactions.unshift({type:'Product purchase',amount:-p.price,date:new Date().toISOString(),status:'Demo'});persist();render();alert('Demo purchase recorded. No real product or earnings have been activated.')}
-function renderLedger(){document.getElementById('ledgerRows').innerHTML=user.transactions.length?user.transactions.map(t=>'<tr><td>'+t.type+'</td><td>'+new Date(t.date).toLocaleString()+'</td><td>'+money(t.amount)+'</td><td>'+t.status+'</td></tr>').join(''):'<tr><td colspan="4" class="muted">No transactions yet.</td></tr>'}
-function renderRefs(){document.getElementById('refRows').innerHTML=user.referrals.length?user.referrals.map(r=>'<tr><td>'+r.phone+'</td><td>'+new Date(r.date).toLocaleString()+'</td><td>'+money(r.amount)+'</td></tr>').join(''):'<tr><td colspan="3" class="muted">No referrals recorded yet.</td></tr>'}
-function openMoney(type){const isD=type==='deposit';document.getElementById('modalRoot').innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>'+(isD?'Add funds':'Secure withdrawal')+'</h3><p class="muted">Enter the mobile money number and amount. This is a non-functional demo request form.</p><div class="field"><label>Mobile money telephone number</label><input id="moneyPhone" placeholder="e.g. 0700000000" value="'+user.phone+'"></div><div class="field"><label>Amount (UGX)</label><input id="moneyAmount" type="number" min="'+(isD?1000:5000)+'" placeholder="'+(isD?'Enter deposit amount':'Minimum 5,000')+'"></div>'+(isD?'':'<p class="muted">Minimum withdrawal: UGX 5,000 · Displayed tax: 15%</p>')+'<div class="modal-actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="requestMoney(\''+type+'\')">Submit request</button></div></div></div>'}
-function requestMoney(type){const amount=Number(document.getElementById('moneyAmount').value),phone=document.getElementById('moneyPhone').value.trim();if(!/^[+0-9 ]{9,15}$/.test(phone))return alert('Enter a valid mobile money number.');if(!Number.isFinite(amount)||amount<=0)return alert('Enter a valid amount.');if(type==='withdraw'&&amount<5000)return alert('Minimum withdrawal is UGX 5,000.');if(type==='withdraw'&&!user.active.length)return alert('Purchase at least one product before requesting a withdrawal.');if(type==='withdraw'&&amount>user.balance)return alert('Insufficient available balance.');alert('This website is currently a visual demo. No money request was sent and no balance was changed. Connect a secure backend and approved payment API to enable this feature.');closeModal()}
-function closeModal(){document.getElementById('modalRoot').innerHTML=''}
-function openPassword(){document.getElementById('modalRoot').innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>Change password</h3><div class="field"><label>Current password</label><input id="oldPass" type="password"></div><div class="field"><label>New password</label><input id="newPass" type="password"></div><div class="modal-actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="changePass()">Update password</button></div></div></div>'}
-function changePass(){if(oldPass.value!==user.pass)return alert('Current password is incorrect.');if(newPass.value.length<6)return alert('Use at least 6 characters.');user.pass=newPass.value;persist();closeModal();alert('Password updated in this browser demo.')}
-function uploadProfile(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{user.photo=r.result;persist();render()};r.readAsDataURL(f)}
-function installApp(){alert('To install, open the deployed site in Chrome and use the browser menu → Add to Home screen. A web app manifest and service worker will be added before production launch.')}
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});
-(async()=>{const phone=localStorage.getItem('reebok_demo_session');if(phone&&users()[phone])enter(users()[phone]);const ref=new URLSearchParams(location.search).get('ref');if(ref&&!regRef.value)regRef.value=ref;})();
+const API_BASE = "https://reebok-api.investmentreal95.workers.dev";
+let sessionToken = localStorage.getItem("reebok_api_token") || "";
+let currentUser = null, totals = {}, products = [];
+const $ = id => document.getElementById(id);
+const money = n => "UGX " + Number(n || 0).toLocaleString("en-US");
+async function api(path, options={}) {
+ const headers={"content-type":"application/json",...(options.headers||{})};
+ if(sessionToken) headers.authorization="Bearer "+sessionToken;
+ const res=await fetch(API_BASE+path,{...options,headers});
+ const data=await res.json().catch(()=>({error:"Invalid server response."}));
+ if(!res.ok) throw new Error(data.error||"Request failed.");
+ return data;
+}
+function showAuth(which){$("registerForm").classList.toggle("hidden",which!=="register");$("loginForm").classList.toggle("hidden",which!=="login");$("authMsg").textContent="";}
+function authMessage(s){$("authMsg").textContent=s;}
+async function register(){
+ const username=$("regName").value.trim(),phone=$("regPhone").value.trim(),password=$("regPass").value,confirm=$("regConfirm").value;
+ if(!username||!phone||!password||!confirm)return authMessage("Complete all required fields.");
+ if(password!==confirm)return authMessage("Passwords do not match.");
+ if(password.length<10)return authMessage("Use at least 10 characters for a stronger password.");
+ try{setSession(await api("/api/register",{method:"POST",body:JSON.stringify({username,phone,password,referralCode:$("regRef").value.trim()})}));}
+ catch(e){authMessage(e.message);}
+}
+async function login(){
+ try{setSession(await api("/api/login",{method:"POST",body:JSON.stringify({login:$("loginUser").value.trim(),password:$("loginPass").value})}));}
+ catch(e){authMessage(e.message);}
+}
+function setSession(d){sessionToken=d.token;localStorage.setItem("reebok_api_token",sessionToken);currentUser=d.user;openApp();}
+function openApp(){$("auth").classList.add("hidden");$("app").classList.remove("hidden");loadDashboard().catch(e=>alert(e.message));}
+async function loadDashboard(){
+ const [me,catalog]=await Promise.all([api("/api/me"),api("/api/products")]);
+ currentUser=me.user;totals=me.totals||{};products=catalog.products||[];render(me.transactions||[]);
+}
+function render(transactions=[]){
+ if(!currentUser)return;
+ const name=currentUser.username,phone=currentUser.phone_e164;
+ $("topUser").textContent=name;$("topAvatar").textContent=name.slice(0,1).toUpperCase();$("welcomeName").textContent=name;$("today").textContent=new Date().toLocaleDateString();
+ $("profileName").textContent=name;$("profilePhone").textContent=phone;$("accName").textContent=name;$("accPhone").textContent=phone;
+ $("sBalance").textContent=money(totals.balance);$("accBalance").textContent=money(totals.balance);$("sDeposit").textContent=money(totals.deposited);$("sWithdraw").textContent=money(totals.withdrawn);
+ $("sToday").textContent=money(0);$("sReferral").textContent=money(0);$("sEarned").textContent=money(0);$("accEarned").textContent=money(0);
+ const link=invite();$("homeInvite").textContent=link;$("refInvite").textContent=link;
+ $("activeProducts").innerHTML='<div class="empty">No products are active. Purchases and earning claims are paused until the business model and returns are independently verified.</div>';
+ renderProducts();
+ $("ledgerRows").innerHTML=transactions.length?transactions.map(t=>'<tr><td>'+t.type+'</td><td>'+new Date(t.created_at).toLocaleString()+'</td><td>'+money(t.amount_ugx)+'</td><td>'+t.status+'</td></tr>').join(""):'<tr><td colspan="4" class="muted">No transactions yet.</td></tr>';
+ $("refRows").innerHTML='<tr><td colspan="3" class="muted">Referral tracking is not enabled yet. No referral commissions are being credited.</td></tr>';
+}
+function invite(){return location.origin+location.pathname+"?ref="+(currentUser?.referral_code||"");}
+function copyInvite(){navigator.clipboard?.writeText(invite()).then(()=>alert("Invitation link copied.")).catch(()=>prompt("Copy your invitation link:",invite()));}
+function go(tab){["home","products","referrals","account"].forEach(t=>$(t+"Page").classList.toggle("hidden",t!==tab));document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));window.scrollTo({top:0,behavior:"smooth"});}
+function renderProducts(){
+ $("productGrid").innerHTML=products.map(p=>'<article class="product"><div class="product-photo">Watch Machine '+p.id+' photo</div><h3>'+p.name+'</h3><div class="product-meta"><div>Listed price<b>'+money(p.price_ugx)+'</b></div><div>Claimed daily amount<b>'+money(p.daily_claim_ugx)+'</b></div><div>Claimed duration<b>'+p.duration_days+' days</b></div><div>Claimed total<b>'+money(p.daily_claim_ugx*p.duration_days)+'</b></div></div><p class="muted" style="font-size:11px">Unverified figures — not guaranteed earnings.</p><button class="secondary full" disabled>Purchases paused</button></article>').join("")+[8,9,10].map(n=>'<article class="product"><div class="product-photo">Watch Machine '+n+' photo</div><h3>Watch Machine '+n+'</h3><p class="muted">Product details not supplied.</p><button class="secondary full" disabled>Not available</button></article>').join("");
+}
+function openMoney(type){if(type==="withdraw")return alert("Withdrawals are disabled until business, licensing, funds flow and MarzPay payout approval are verified.");$("modalRoot").innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>Add funds</h3><p class="muted">Approve the MarzPay prompt on your phone. Your wallet is credited only after a verified completion webhook.</p><div class="field"><label>Mobile money number</label><input id="moneyPhone" placeholder="+256700000000" value="'+currentUser.phone_e164+'"></div><div class="field"><label>Amount (UGX)</label><input id="moneyAmount" type="number" min="500" max="10000000" placeholder="Minimum 500"></div><div class="modal-actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="requestMoney()">Continue to MarzPay</button></div></div></div>';}
+async function requestMoney(){
+ const amount=Number($("moneyAmount").value),phone=$("moneyPhone").value.trim();
+ if(!Number.isSafeInteger(amount)||amount<500||amount>10000000)return alert("Enter UGX 500 to UGX 10,000,000.");
+ try{const r=await api("/api/deposits",{method:"POST",body:JSON.stringify({amount,phone})});closeModal();alert(r.message||"Collection started. Approve the prompt on your phone.");await loadDashboard();}
+ catch(e){alert(e.message);}
+}
+function closeModal(){$("modalRoot").innerHTML="";}
+function logout(){sessionToken="";currentUser=null;localStorage.removeItem("reebok_api_token");$("app").classList.add("hidden");$("auth").classList.remove("hidden");showAuth("login");}
+function uploadProfile(e){const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024)return alert("Choose an image under 2 MB.");const r=new FileReader();r.onload=()=>{$("profilePic").innerHTML='<img src="'+r.result+'">';};r.readAsDataURL(file);}
+function openPassword(){alert("Secure password changes will be added in the next account-settings update.");}
+function installApp(){alert("The installable app manifest and offline service worker are not configured yet.");}
+(async()=>{const ref=new URLSearchParams(location.search).get("ref");if(ref)$("regRef").value=ref;if(sessionToken){try{await loadDashboard();$("auth").classList.add("hidden");$("app").classList.remove("hidden");}catch{sessionToken="";localStorage.removeItem("reebok_api_token");}}})();
 </script>
 </body></html>
