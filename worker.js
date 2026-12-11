@@ -92,7 +92,8 @@ async function handle(req, env) {
     const purchased = await env.DB.prepare("SELECT p.id,p.product_id,p.price_ugx,p.status,p.created_at,pr.name FROM purchases p JOIN products pr ON pr.id=p.product_id WHERE p.user_id=? ORDER BY p.created_at DESC LIMIT 30").bind(user.id).all();
     return json({ user, totals: stats, transactions: tx.results, purchases:purchased.results });
   }
-  if (path === "/api/deposits" && method === "POST") {
+  if (path === "/api/deposits" && method === "POST") return fail("MarzPay deposits are temporarily disabled pending verification of genuine goods or services, clear customer terms, and the complete payment and refund process.", 403);
+  if (path === "/api/deposits-live-disabled" && method === "POST") {
     const b = await body(req), amount = Number(b?.amount);
     if (!Number.isSafeInteger(amount) || amount < 10000 || amount > 10000000) return fail("Minimum deposit is UGX 10,000; maximum is UGX 10,000,000.");
     if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET || !env.MARZPAY_WEBHOOK_SECRET) return fail("MarzPay server credentials are not configured.",503);
@@ -120,7 +121,8 @@ async function handle(req, env) {
     if (remoteTx.uuid) await env.DB.prepare("UPDATE transactions SET provider_reference=? WHERE id=?").bind(remoteTx.uuid,transactionId).run();
     return json({transactionId,reference,status:remoteTx.status || "processing",message:"Payment prompt requested from MarzPay. Approve it on your phone. Your Reebok wallet will update only after a verified successful callback."},202);
   }
-  if (path === "/api/purchases" && method === "POST") {
+  if (path === "/api/purchases" && method === "POST") return fail("Package purchases are disabled until the underlying goods or services and customer terms are verified.", 403);
+  if (path === "/api/purchases-live-disabled" && method === "POST") {
     const b = await body(req), productId = Number(b?.productId);
     if (!Number.isSafeInteger(productId) || productId < 1) return fail("Choose a valid package.");
     const product = await env.DB.prepare("SELECT id,name,price_ugx,active FROM products WHERE id=?").bind(productId).first();
