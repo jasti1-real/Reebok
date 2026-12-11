@@ -93,56 +93,7 @@ async function handle(req, env) {
     return json({ user, totals: stats, transactions: tx.results, purchases:purchased.results });
   }
   if (path === "/api/deposits" && method === "POST") return fail("MarzPay deposits are temporarily disabled pending verification of genuine goods or services, clear customer terms, and the complete payment and refund process.", 403);
-  if (path === "/api/deposits-live-disabled" && method === "POST") {
-    const b = await body(req), amount = Number(b?.amount);
-    if (!Number.isSafeInteger(amount) || amount < 10000 || amount > 10000000) return fail("Minimum deposit is UGX 10,000; maximum is UGX 10,000,000.");
-    if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET || !env.MARZPAY_WEBHOOK_SECRET) return fail("MarzPay server credentials are not configured.",503);
-    const reference = uuid(), transactionId = uuid(), stamp = now();
-    const inserted = await env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at) VALUES(?,?, 'deposit',?,'processing','marzpay',?,'Reebok wallet deposit',?)").bind(transactionId,user.id,amount,reference,stamp).run();
-    if (!inserted?.meta?.changes) return fail("Could not create the deposit request. Please try again.",500);
-    const basic = btoa(env.MARZPAY_API_KEY + ":" + env.MARZPAY_API_SECRET);
-    let response, result;
-    try {
-      response = await fetch("https://wallet.wearemarz.com/api/v1/collect-money", {
-        method:"POST",
-        headers:{ "authorization":"Basic " + basic, "content-type":"application/json", "accept":"application/json" },
-        body:JSON.stringify({ amount, phone_number:user.phone_e164, country:"UG", reference, description:"Reebok wallet deposit", callback_url:"https://reebok-api.investmentreal95.workers.dev/api/webhooks/marzpay", metadata:[{ reebokUserId:user.id }] })
-      });
-      result = await response.json();
-    } catch (e) {
-      await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=? WHERE id=? AND status='processing'").bind(now(),transactionId).run();
-      return fail("MarzPay could not be reached. No deposit was confirmed; please try again.",502);
-    }
-    const remoteTx = result?.data?.transaction || result?.transaction || {};
-    if (!response.ok || !["success","processing","pending"].includes(String(result?.status || "").toLowerCase())) {
-      await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=?,description=? WHERE id=? AND status='processing'").bind(now(),"MarzPay rejected deposit request: "+String(result?.message || result?.error || response.status).slice(0,180),transactionId).run();
-      return json({error:"MarzPay could not start this deposit.",details:String(result?.message || result?.error || "Payment request rejected")},502);
-    }
-    if (remoteTx.uuid) await env.DB.prepare("UPDATE transactions SET provider_reference=? WHERE id=?").bind(remoteTx.uuid,transactionId).run();
-    return json({transactionId,reference,status:remoteTx.status || "processing",message:"Payment prompt requested from MarzPay. Approve it on your phone. Your Reebok wallet will update only after a verified successful callback."},202);
-  }
   if (path === "/api/purchases" && method === "POST") return fail("Package purchases are disabled until the underlying goods or services and customer terms are verified.", 403);
-  if (path === "/api/purchases-live-disabled" && method === "POST") {
-    const b = await body(req), productId = Number(b?.productId);
-    if (!Number.isSafeInteger(productId) || productId < 1) return fail("Choose a valid package.");
-    const product = await env.DB.prepare("SELECT id,name,price_ugx,active FROM products WHERE id=?").bind(productId).first();
-    if (!product || product.active !== 1) return fail("This package is not available for purchase.", 409);
-    const existing = await env.DB.prepare("SELECT id,status FROM purchases WHERE user_id=? AND product_id=? AND status IN ('purchased','active') LIMIT 1").bind(user.id, productId).first();
-    if (existing) return fail("You have already purchased this package.", 409);
-    const wallet = await env.DB.prepare("SELECT balance_ugx FROM wallets WHERE user_id=?").bind(user.id).first();
-    if (!wallet || Number(wallet.balance_ugx) < Number(product.price_ugx)) {
-      return json({ error:"Your wallet balance is too low for this package.", code:"INSUFFICIENT_FUNDS", required:product.price_ugx, balance:wallet?.balance_ugx || 0 }, 409);
-    }
-    const purchaseId=uuid(), transactionId=uuid(), stamp=now();
-    const results=await env.DB.batch([
-      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx-?,updated_at=? WHERE user_id=? AND balance_ugx>=? AND NOT EXISTS(SELECT 1 FROM purchases WHERE user_id=? AND product_id=? AND status IN ('purchased','active'))").bind(product.price_ugx,stamp,user.id,product.price_ugx,user.id,product.id),
-      env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at,completed_at) SELECT ?,?,'purchase',?,'completed','wallet',?,?,?,? WHERE changes()=1").bind(transactionId,user.id,product.price_ugx,purchaseId,"Reebok package purchase: "+product.name,stamp,stamp),
-      env.DB.prepare("INSERT INTO purchases(id,user_id,product_id,price_ugx,status,created_at) SELECT ?,?,?,?,'purchased',? WHERE EXISTS(SELECT 1 FROM transactions WHERE id=? AND user_id=?)").bind(purchaseId,user.id,product.id,product.price_ugx,stamp,transactionId,user.id),
-      env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) SELECT ?,?,?, 'purchase',?,? WHERE EXISTS(SELECT 1 FROM transactions WHERE id=? AND user_id=?)").bind(uuid(),user.id,transactionId,-Number(product.price_ugx),stamp,transactionId,user.id)
-    ]);
-    if (!results?.[0]?.meta?.changes) return fail("Your wallet balance changed. Refresh your balance and try again.",409);
-    return json({ purchaseId, transactionId, status:"purchased", balance: Number(wallet.balance_ugx)-Number(product.price_ugx), message:"Package purchased successfully. The price was deducted from your Reebok wallet. This purchase does not activate daily earnings or guarantee returns." },201);
-  }
   if (path === "/api/withdrawals" && method === "POST") return fail("Withdrawals are disabled pending business, licensing, funds-flow and MarzPay payout approval.", 403);
   return fail("Not found.", 404);
 }
