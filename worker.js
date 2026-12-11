@@ -47,7 +47,7 @@ async function handle(req, env) {
   if (path === "/health") return json({ service: "reebok-api", status: "ok", payments: env.MARZPAY_API_KEY && env.MARZPAY_API_SECRET && env.MARZPAY_WEBHOOK_SECRET ? "configured" : "not_configured" });
   if (path === "/api/products" && method === "GET") {
     const { results } = await env.DB.prepare("SELECT id,name,price_ugx,daily_claim_ugx,duration_days,active FROM products ORDER BY id").all();
-    return json({ products: results, note: "All return figures are unverified claims and are not active or guaranteed." });
+    return json({ products: results, note: "Advertised figures are supplied by the operator, not independently verified. Daily earnings are not active or guaranteed." });
   }
   if (path === "/api/register" && method === "POST") {
     const b = await body(req);
@@ -93,20 +93,9 @@ async function handle(req, env) {
     return json({ user, totals: stats, transactions: tx.results, purchases:purchased.results });
   }
   if (path === "/api/deposits" && method === "POST") {
-    if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET || !env.MARZPAY_WEBHOOK_SECRET) return fail("MarzPay is not configured. Add the three secrets in Cloudflare before enabling collections.", 503);
-    const b = await body(req), amount = Number(b?.amount), phone = normalizePhone(b?.phone || user.phone_e164);
-    if (!Number.isSafeInteger(amount) || amount < 500 || amount > 10000000 || !phone) return fail("Enter a valid amount (UGX 500–10,000,000) and Uganda mobile number.");
-    const id = uuid(), ref = uuid(), created = now();
-    await env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at) VALUES(?,?,'deposit',?,'processing','marzpay',?,?,?)").bind(id,user.id,amount,ref,"Reebok account funding",created).run();
-    const authHeader = "Basic " + btoa(env.MARZPAY_API_KEY + ":" + env.MARZPAY_API_SECRET);
-    const res = await fetch("https://wallet.wearemarz.com/api/v1/collect-money", { method:"POST", headers:{authorization:authHeader,"content-type":"application/json"}, body:JSON.stringify({amount,phone_number:phone,country:"UG",reference:ref,description:"Reebok account funding",callback_url:new URL("/api/webhooks/marzpay",url.origin).toString()}) });
-    const result = await res.json().catch(()=>({}));
-    if (!res.ok || result.success === false || result.status === "error") {
-      await env.DB.prepare("UPDATE transactions SET status='failed',description=? WHERE id=?").bind("MarzPay collection request failed",id).run();
-      return fail("MarzPay could not start the collection. Check your merchant account and try again.",502);
-    }
-    await env.DB.prepare("UPDATE transactions SET provider_reference=? WHERE id=?").bind(result?.data?.transaction?.uuid || null,id).run();
-    return json({ transactionId:id, status:result?.data?.transaction?.status || "processing", message:"Approve the payment prompt on your phone. Balance changes only after a verified completion webhook." },202);
+    const b = await body(req), amount = Number(b?.amount);
+    if (!Number.isSafeInteger(amount) || amount < 10000 || amount > 10000000) return fail("Minimum deposit is UGX 10,000; maximum is UGX 10,000,000.");
+    return fail("Obpay is the selected payment gateway, but its merchant API and verified callback are not configured yet. No payment has been requested.", 503);
   }
   if (path === "/api/purchases" && method === "POST") {
     const b = await body(req), productId = Number(b?.productId);
