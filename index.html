@@ -134,18 +134,7 @@ async function requestMoney(){
 function closeModal(){$("modalRoot").innerHTML="";}
 function logout(){sessionToken="";currentUser=null;localStorage.removeItem("reebok_api_token");$("app").classList.add("hidden");$("auth").classList.remove("hidden");showAuth("login");}
 function uploadProfile(e){const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024)return alert("Choose an image under 2 MB.");const r=new FileReader();r.onload=()=>{$("profilePic").innerHTML='<img src="'+r.result+'">';};r.readAsDataURL(file);}
-function openPassword(){
- $("modalRoot").innerHTML='<div class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div class="modal"><div class="panel"><div class="panel-head"><h3>Change password</h3><button class="linkbtn" onclick="closeModal()">Close</button></div><label>Current password<input id="currentPassword" type="password" autocomplete="current-password" placeholder="Enter current password"></label><label style="display:block;margin-top:12px">New password<input id="newPassword" type="password" autocomplete="new-password" placeholder="At least 10 characters"></label><label style="display:block;margin-top:12px">Confirm new password<input id="confirmNewPassword" type="password" autocomplete="new-password" placeholder="Repeat new password"></label><p id="passwordMsg" class="muted" style="font-size:12px"></p><button class="primary full" onclick="submitPassword()">Update password</button></div></div></div>';
-}
-async function submitPassword(){
- const currentPassword=$("currentPassword").value,newPassword=$("newPassword").value,confirm=$("confirmNewPassword").value;
- const msg=$("passwordMsg");
- if(!currentPassword||!newPassword||!confirm){msg.textContent="Complete all password fields.";return;}
- if(newPassword.length<10){msg.textContent="Use at least 10 characters.";return;}
- if(newPassword!==confirm){msg.textContent="The new passwords do not match.";return;}
- try{const r=await api("/api/password",{method:"POST",body:JSON.stringify({currentPassword,newPassword})});closeModal();alert(r.message||"Password updated.");}
- catch(e){msg.textContent=e.message;}
-}
+function openPassword(){alert("Password changes are temporarily unavailable while the secure server update is being prepared. Please keep your current password safe.");}
 function installApp(){alert("The installable app manifest and offline service worker are not configured yet.");}
 (async()=>{const ref=new URLSearchParams(location.search).get("ref");if(ref)$("regRef").value=ref;if(sessionToken){try{await loadDashboard();$("auth").classList.add("hidden");$("app").classList.remove("hidden");}catch{sessionToken="";localStorage.removeItem("reebok_api_token");}}})();
 </script>
