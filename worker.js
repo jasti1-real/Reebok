@@ -107,6 +107,17 @@ async function handle(req, env) {
     await env.DB.prepare("UPDATE transactions SET provider_reference=? WHERE id=?").bind(result?.data?.transaction?.uuid || null,id).run();
     return json({ transactionId:id, status:result?.data?.transaction?.status || "processing", message:"Approve the payment prompt on your phone. Balance changes only after a verified completion webhook." },202);
   }
+  if (path === "/api/purchase-requests" && method === "POST") {
+    const b = await body(req), productId = Number(b?.productId);
+    if (!Number.isSafeInteger(productId) || productId < 1) return fail("Choose a valid package.");
+    const product = await env.DB.prepare("SELECT id,name,price_ugx,active FROM products WHERE id=?").bind(productId).first();
+    if (!product) return fail("Package not found.", 404);
+    const pending = await env.DB.prepare("SELECT id FROM purchases WHERE user_id=? AND product_id=? AND status='pending_review' LIMIT 1").bind(user.id, productId).first();
+    if (pending) return json({ purchaseId: pending.id, status: "pending_review", message: "You already have a request for this package awaiting review." }, 200);
+    const id = uuid();
+    await env.DB.prepare("INSERT INTO purchases(id,user_id,product_id,price_ugx,status,created_at) VALUES(?,?,?,?, 'pending_review', ?)").bind(id,user.id,product.id,product.price_ugx,now()).run();
+    return json({ purchaseId:id, status:"pending_review", message:"Your package request has been submitted for review. No money was deducted. Payment and any earnings remain disabled pending verification." },202);
+  }
   if (path === "/api/withdrawals" && method === "POST") return fail("Withdrawals are disabled pending business, licensing, funds-flow and MarzPay payout approval.", 403);
   return fail("Not found.", 404);
 }
