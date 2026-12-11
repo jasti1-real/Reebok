@@ -21,12 +21,12 @@
    <div class="field"><label>Password</label><input id="regPass" type="password" placeholder="Create password" autocomplete="new-password"></div>
    <div class="field"><label>Confirm password</label><input id="regConfirm" type="password" placeholder="Confirm password"></div>
    <div class="field"><label>Referral code (optional)</label><input id="regRef" placeholder="Enter invitation code"></div>
-   <button class="primary full" onclick="register()">Create account</button><p class="switch">Already registered? <button onclick="showAuth('login')">Log in</button></p>
+   <button class="primary full" onclick="register()">Create account</button><p class="switch">Already registered? <button type="button" id="switchToLogin" onclick="showAuth('login')">Log in</button></p>
   </div>
   <div id="loginForm" class="hidden"><h2>Welcome back</h2><p class="sub">Log in to your Reebok account.</p>
    <div class="field"><label>Username or telephone number</label><input id="loginUser" placeholder="Username or phone number" autocomplete="username"></div>
    <div class="field"><label>Password</label><input id="loginPass" type="password" placeholder="Enter password" autocomplete="current-password"></div>
-   <button class="primary full" onclick="login()">Log in</button><p class="switch">New to Reebok? <button onclick="showAuth('register')">Create account</button></p>
+   <button class="primary full" onclick="login()">Log in</button><p class="switch">New to Reebok? <button type="button" id="switchToRegister" onclick="showAuth('register')">Create account</button></p>
   </div><p id="authMsg" class="fine"></p><p class="fine">Reebok account access is being prepared. Payment features remain disabled until provider checks are complete.</p>
  </div></section>
 </div>
@@ -82,7 +82,18 @@ async function api(path, options={}) {
  if(!res.ok) throw new Error(data.error||"Request failed.");
  return data;
 }
-function showAuth(which){$("registerForm").classList.toggle("hidden",which!=="register");$("loginForm").classList.toggle("hidden",which!=="login");$("authMsg").textContent="";}
+function showAuth(which){
+ const register=$("registerForm"),login=$("loginForm"),message=$("authMsg");
+ if(!register||!login||!message)return;
+ register.classList.toggle("hidden",which!=="register");
+ login.classList.toggle("hidden",which!=="login");
+ message.textContent="";
+ if(which==="login")$("loginUser").focus({preventScroll:true});
+}
+document.addEventListener("DOMContentLoaded",()=>{
+ $("switchToLogin")?.addEventListener("click",event=>{event.preventDefault();showAuth("login");});
+ $("switchToRegister")?.addEventListener("click",event=>{event.preventDefault();showAuth("register");});
+});
 function authMessage(s){$("authMsg").textContent=s;}
 async function register(){
  const username=$("regName").value.trim(),phone=$("regPhone").value.trim(),password=$("regPass").value,confirm=$("regConfirm").value;
