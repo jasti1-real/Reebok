@@ -1,0 +1,16 @@
+name = "reebok-api"
+main = "worker.js"
+compatibility_date = "2026-12-11"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "reebok-production"
+database_id = "830c8b93-c66f-4285-a848-c3b5a9aa91d9"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1.0
