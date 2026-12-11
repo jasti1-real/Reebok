@@ -71,7 +71,7 @@ const REEBOK_IMAGES = ["image%201.jpeg","image%203.jpg","image%204.jpg","image%2
  }catch(error){console.warn("Reebok logo could not be loaded:",error);}
 })();
 let sessionToken = localStorage.getItem("reebok_api_token") || "";
-let currentUser = null, totals = {}, products = [];
+let currentUser = null, totals = {}, products = [], myPurchases = [];
 const $ = id => document.getElementById(id);
 const money = n => "UGX " + Number(n || 0).toLocaleString("en-US");
 async function api(path, options={}) {
