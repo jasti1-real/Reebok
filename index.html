@@ -105,7 +105,7 @@ function render(transactions=[]){
  if(!currentUser)return;
  const name=currentUser.username,phone=currentUser.phone_e164;
  $("topUser").textContent=name;$("topAvatar").textContent=name.slice(0,1).toUpperCase();$("welcomeName").textContent=name;$("today").textContent=new Date().toLocaleDateString();
- $("profileName").textContent=name;$("profilePhone").textContent=phone;$("accName").textContent=name;$("accPhone").textContent=phone;
+ $("profileName").textContent=name;$("profilePhone").textContent=phone;$("accName").textContent=name;$("accPhone").textContent=phone;showSavedProfile();
  $("sBalance").textContent=money(totals.balance);$("accBalance").textContent=money(totals.balance);$("sDeposit").textContent=money(totals.deposited);$("sWithdraw").textContent=money(totals.withdrawn);
  $("sToday").textContent=money(0);$("sReferral").textContent=money(0);$("sEarned").textContent=money(0);$("accEarned").textContent=money(0);
  const link=invite();$("homeInvite").textContent=link;$("refInvite").textContent=link;$("refCode").textContent=currentUser.referral_code||"Not assigned";
@@ -135,7 +135,34 @@ async function requestMoney(){
 }
 function closeModal(){$("modalRoot").innerHTML="";}
 function logout(){sessionToken="";currentUser=null;localStorage.removeItem("reebok_api_token");$("app").classList.add("hidden");$("auth").classList.remove("hidden");showAuth("login");}
-function uploadProfile(e){const file=e.target.files?.[0];if(!file)return;if(file.size>2*1024*1024)return alert("Choose an image under 2 MB.");const r=new FileReader();r.onload=()=>{$("profilePic").innerHTML='<img src="'+r.result+'">';};r.readAsDataURL(file);}
+function profileStorageKey(){return currentUser?.id?"reebok_profile_"+currentUser.id:null;}
+function showSavedProfile(){
+ const key=profileStorageKey();if(!key)return;
+ const saved=localStorage.getItem(key);
+ if(saved){$("profilePic").innerHTML='<img alt="Your profile photo" src="'+saved+'">';}
+ else $("profilePic").textContent=(currentUser?.username||"R").slice(0,1).toUpperCase();
+}
+function uploadProfile(e){
+ const file=e.target.files?.[0];if(!file)return;
+ if(!file.type.startsWith("image/")){alert("Please choose an image file.");e.target.value="";return;}
+ if(file.size>5*1024*1024){alert("Choose an image under 5 MB.");e.target.value="";return;}
+ const objectUrl=URL.createObjectURL(file),img=new Image();
+ img.onload=()=>{
+  try{
+   const canvas=document.createElement("canvas");canvas.width=320;canvas.height=320;
+   const ctx=canvas.getContext("2d");const scale=Math.max(320/img.width,320/img.height);
+   const width=img.width*scale,height=img.height*scale;
+   ctx.drawImage(img,(320-width)/2,(320-height)/2,width,height);
+   const data=canvas.toDataURL("image/jpeg",0.78);
+   const key=profileStorageKey();if(!key)throw new Error("Log in again before saving your profile photo.");
+   localStorage.setItem(key,data);showSavedProfile();
+   alert("Profile photo saved on this device. It will remain after logout on this browser.");
+  }catch(error){alert(error.name==="QuotaExceededError"?"Your browser storage is full. Remove some site data and try again.":error.message||"Could not save this photo.");}
+  finally{URL.revokeObjectURL(objectUrl);e.target.value="";}
+ };
+ img.onerror=()=>{URL.revokeObjectURL(objectUrl);e.target.value="";alert("This image could not be opened.");};
+ img.src=objectUrl;
+}
 function openPassword(){
  $("modalRoot").innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>Change password</h3><p class="muted">Confirm your current password, then choose a new password of at least 10 characters.</p><form onsubmit="submitPassword(event)"><div class="field"><label>Current password</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="field"><label>New password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="10" required></div><div class="field"><label>Confirm new password</label><input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="10" required></div><p id="passwordMsg" class="fine" role="status"></p><div class="modal-actions"><button type="button" class="secondary" onclick="closeModal()">Cancel</button><button type="submit" class="primary">Update password</button></div></form></div></div>';
 }
