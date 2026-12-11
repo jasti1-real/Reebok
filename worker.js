@@ -1,0 +1,128 @@
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+const fail = (message, status = 400) => json({ error: message }, status);
+const now = () => new Date().toISOString();
+const uuid = () => crypto.randomUUID();
+const enc = new TextEncoder();
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+async function digest(s) { return hex(await crypto.subtle.digest("SHA-256", enc.encode(s))); }
+async function passwordHash(password, salt = hex(crypto.getRandomValues(new Uint8Array(16)))) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: enc.encode(salt), iterations: 210000, hash: "SHA-256" }, key, 256);
+  return salt + ":" + hex(bits);
+}
+async function passwordOk(password, stored) {
+  const [salt, expected] = String(stored || "").split(":");
+  if (!salt || !expected) return false;
+  const actual = (await passwordHash(password, salt)).split(":")[1];
+  return actual === expected;
+}
+function normalizePhone(v) {
+  let s = String(v || "").replace(/[\s()-]/g, "");
+  if (s.startsWith("0")) s = "+256" + s.slice(1);
+  if (s.startsWith("256")) s = "+" + s;
+  return /^\+256[0-9]{9}$/.test(s) ? s : null;
+}
+async function body(req) { try { return await req.json(); } catch { return null; } }
+async function auth(req, env) {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!token) return null;
+  return await env.DB.prepare("SELECT u.id,u.username,u.phone_e164,u.referral_code,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'").bind(await digest(token), now()).first();
+}
+function cors(response, origin) {
+  const h = new Headers(response.headers);
+  h.set("access-control-allow-origin", origin || "*");
+  h.set("access-control-allow-headers", "content-type,authorization");
+  h.set("access-control-allow-methods", "GET,POST,OPTIONS");
+  h.set("vary", "Origin");
+  return new Response(response.body, { status: response.status, headers: h });
+}
+async function handle(req, env) {
+  const url = new URL(req.url), path = url.pathname, method = req.method;
+  if (method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": req.headers.get("origin") || "*", "access-control-allow-headers": "content-type,authorization", "access-control-allow-methods": "GET,POST,OPTIONS" } });
+  if (path === "/health") return json({ service: "reebok-api", status: "ok", payments: "not_configured" });
+  if (path === "/api/products" && method === "GET") {
+    const { results } = await env.DB.prepare("SELECT id,name,price_ugx,daily_claim_ugx,duration_days,active FROM products ORDER BY id").all();
+    return json({ products: results, note: "All return figures are unverified claims and are not active or guaranteed." });
+  }
+  if (path === "/api/register" && method === "POST") {
+    const b = await body(req);
+    if (!b || typeof b.username !== "string" || b.username.trim().length < 3 || b.username.length > 40 || typeof b.password !== "string" || b.password.length < 10) return fail("Use a username of 3–40 characters and a password of at least 10 characters.");
+    const phone = normalizePhone(b.phone);
+    if (!phone) return fail("Enter a valid Uganda mobile number.");
+    const exists = await env.DB.prepare("SELECT id FROM users WHERE username=? COLLATE NOCASE OR phone_e164=?").bind(b.username.trim(), phone).first();
+    if (exists) return fail("Username or telephone number already registered.", 409);
+    const ref = typeof b.referralCode === "string" ? await env.DB.prepare("SELECT id FROM users WHERE referral_code=?").bind(b.referralCode.trim()).first() : null;
+    const id = uuid(), code = "RB" + hex(crypto.getRandomValues(new Uint8Array(4))).toUpperCase(), created = now();
+    const hash = await passwordHash(b.password);
+    await env.DB.prepare("INSERT INTO users(id,username,phone_e164,password_hash,referral_code,referred_by,created_at) VALUES(?,?,?,?,?,?,?)").bind(id,b.username.trim(),phone,hash,code,ref?.id || null,created).run();
+    return await createSession(id, env);
+  }
+  if (path === "/api/login" && method === "POST") {
+    const b = await body(req);
+    if (!b || typeof b.login !== "string" || typeof b.password !== "string") return fail("Enter your username or phone and password.");
+    const phone = normalizePhone(b.login);
+    const user = await env.DB.prepare("SELECT id,password_hash FROM users WHERE username=? COLLATE NOCASE OR phone_e164=?").bind(b.login.trim(), phone || b.login.trim()).first();
+    if (!user || !(await passwordOk(b.password, user.password_hash))) return fail("Login details are incorrect.", 401);
+    return await createSession(user.id, env);
+  }
+  if (path === "/api/webhooks/marzpay" && method === "POST") return await marzWebhook(req, env);
+  const user = await auth(req, env);
+  if (!user) return fail("Please log in.", 401);
+  if (path === "/api/me" && method === "GET") {
+    const stats = await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN type='deposit' AND status='completed' THEN amount_ugx ELSE 0 END),0) deposited, COALESCE(SUM(CASE WHEN type='withdrawal' AND status='completed' THEN amount_ugx ELSE 0 END),0) withdrawn FROM transactions WHERE user_id=?").bind(user.id).first();
+    const tx = await env.DB.prepare("SELECT id,type,amount_ugx,status,created_at FROM transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
+    return json({ user, totals: stats, transactions: tx.results });
+  }
+  if (path === "/api/deposits" && method === "POST") {
+    if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET || !env.MARZPAY_WEBHOOK_SECRET) return fail("MarzPay is not configured. Add the three secrets in Cloudflare before enabling collections.", 503);
+    const b = await body(req), amount = Number(b?.amount), phone = normalizePhone(b?.phone || user.phone_e164);
+    if (!Number.isSafeInteger(amount) || amount < 500 || amount > 10000000 || !phone) return fail("Enter a valid amount (UGX 500–10,000,000) and Uganda mobile number.");
+    const id = uuid(), ref = uuid(), created = now();
+    await env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at) VALUES(?,?,'deposit',?,'processing','marzpay',?,?,?)").bind(id,user.id,amount,ref,"Reebok account funding",created).run();
+    const authHeader = "Basic " + btoa(env.MARZPAY_API_KEY + ":" + env.MARZPAY_API_SECRET);
+    const res = await fetch("https://wallet.wearemarz.com/api/v1/collect-money", { method:"POST", headers:{authorization:authHeader,"content-type":"application/json"}, body:JSON.stringify({amount,phone_number:phone,country:"UG",reference:ref,description:"Reebok account funding",callback_url:new URL("/api/webhooks/marzpay",url.origin).toString()}) });
+    const result = await res.json().catch(()=>({}));
+    if (!res.ok || result.success === false || result.status === "error") {
+      await env.DB.prepare("UPDATE transactions SET status='failed',description=? WHERE id=?").bind("MarzPay collection request failed",id).run();
+      return fail("MarzPay could not start the collection. Check your merchant account and try again.",502);
+    }
+    await env.DB.prepare("UPDATE transactions SET provider_reference=? WHERE id=?").bind(result?.data?.transaction?.uuid || null,id).run();
+    return json({ transactionId:id, status:result?.data?.transaction?.status || "processing", message:"Approve the payment prompt on your phone. Balance changes only after a verified completion webhook." },202);
+  }
+  if (path === "/api/withdrawals" && method === "POST") return fail("Withdrawals are disabled pending business, licensing, funds-flow and MarzPay payout approval.", 403);
+  return fail("Not found.", 404);
+}
+async function createSession(userId, env) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32))), created = now(), expires = new Date(Date.now()+7*86400000).toISOString();
+  await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)").bind(await digest(token),userId,expires,created).run();
+  const user = await env.DB.prepare("SELECT id,username,phone_e164,referral_code,created_at FROM users WHERE id=?").bind(userId).first();
+  return json({ token, user, expiresAt:expires });
+}
+async function marzWebhook(req, env) {
+  if (!env.MARZPAY_WEBHOOK_SECRET) return fail("Webhook verification is not configured.",503);
+  const raw = await req.text(), timestamp = req.headers.get("x-marzpay-timestamp") || "", sig = req.headers.get("x-marzpay-signature") || "";
+  if (!timestamp || !sig || Math.abs(Date.now()/1000-Number(timestamp)) > 300) return fail("Invalid webhook timestamp or signature.",401);
+  const key = await crypto.subtle.importKey("raw",enc.encode(env.MARZPAY_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const expected = "v1=" + hex(await crypto.subtle.sign("HMAC",key,enc.encode(timestamp+"."+raw)));
+  if (expected.length !== sig.length || !crypto.subtle.timingSafeEqual) {
+    const a=enc.encode(expected),b=enc.encode(sig); let diff=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) diff|=(a[i]||0)^(b[i]||0); if(diff!==0) return fail("Invalid webhook signature.",401);
+  } else if (expected !== sig) return fail("Invalid webhook signature.",401);
+  let event; try { event=JSON.parse(raw); } catch { return fail("Invalid payload."); }
+  const ref=event?.transaction?.reference, status=event?.transaction?.status, type=event?.event_type;
+  if (!ref || !type) return fail("Missing event reference.");
+  const existing=await env.DB.prepare("SELECT id FROM webhook_events WHERE event_reference=?").bind(ref+":"+type).first();
+  if (existing) return json({received:true,duplicate:true});
+  await env.DB.prepare("INSERT INTO webhook_events(id,provider,event_reference,payload_json,created_at,processed_at) VALUES(?,'marzpay',?,?,?,?)").bind(uuid(),ref+":"+type,raw,now(),now()).run();
+  if (type==="collection.completed" && status==="completed") {
+    await env.DB.prepare("UPDATE transactions SET status='completed',completed_at=? WHERE idempotency_key=? AND status='processing'").bind(now(),ref).run();
+  } else if (type==="collection.failed" || type==="collection.cancelled") {
+    await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=? WHERE idempotency_key=? AND status='processing'").bind(now(),ref).run();
+  }
+  return json({received:true});
+}
+export default {
+ async fetch(request, env) {
+  try { return cors(await handle(request,env), request.headers.get("origin")); }
+  catch (e) { console.error(JSON.stringify({level:"error",message:String(e)})); return cors(fail("Internal server error.",500),request.headers.get("origin")); }
+ }
+};
