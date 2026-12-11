@@ -55,6 +55,7 @@ async function handle(req, env) {
     const id = uuid(), code = "RB" + hex(crypto.getRandomValues(new Uint8Array(4))).toUpperCase(), created = now();
     const hash = await passwordHash(b.password);
     await env.DB.prepare("INSERT INTO users(id,username,phone_e164,password_hash,referral_code,referred_by,created_at) VALUES(?,?,?,?,?,?,?)").bind(id,b.username.trim(),phone,hash,code,ref?.id || null,created).run();
+    await env.DB.prepare("INSERT INTO wallets(user_id,balance_ugx,updated_at) VALUES(?,0,?)").bind(id,created).run();
     return await createSession(id, env);
   }
   if (path === "/api/login" && method === "POST") {
@@ -69,7 +70,7 @@ async function handle(req, env) {
   const user = await auth(req, env);
   if (!user) return fail("Please log in.", 401);
   if (path === "/api/me" && method === "GET") {
-    const stats = await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN type='deposit' AND status='completed' THEN amount_ugx ELSE 0 END),0) deposited, COALESCE(SUM(CASE WHEN type='withdrawal' AND status='completed' THEN amount_ugx ELSE 0 END),0) withdrawn FROM transactions WHERE user_id=?").bind(user.id).first();
+    const stats = await env.DB.prepare("SELECT w.balance_ugx balance, COALESCE(SUM(CASE WHEN t.type='deposit' AND t.status='completed' THEN t.amount_ugx ELSE 0 END),0) deposited, COALESCE(SUM(CASE WHEN t.type='withdrawal' AND t.status='completed' THEN t.amount_ugx ELSE 0 END),0) withdrawn FROM wallets w LEFT JOIN transactions t ON t.user_id=w.user_id WHERE w.user_id=? GROUP BY w.user_id").bind(user.id).first();
     const tx = await env.DB.prepare("SELECT id,type,amount_ugx,status,created_at FROM transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
     return json({ user, totals: stats, transactions: tx.results });
   }
@@ -114,7 +115,15 @@ async function marzWebhook(req, env) {
   if (existing) return json({received:true,duplicate:true});
   await env.DB.prepare("INSERT INTO webhook_events(id,provider,event_reference,payload_json,created_at,processed_at) VALUES(?,'marzpay',?,?,?,?)").bind(uuid(),ref+":"+type,raw,now(),now()).run();
   if (type==="collection.completed" && status==="completed") {
-    await env.DB.prepare("UPDATE transactions SET status='completed',completed_at=? WHERE idempotency_key=? AND status='processing'").bind(now(),ref).run();
+    const tx = await env.DB.prepare("SELECT id,user_id,amount_ugx FROM transactions WHERE idempotency_key=? AND status='processing'").bind(ref).first();
+    if (tx) {
+      const stamp = now();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE transactions SET status='completed',completed_at=? WHERE id=? AND status='processing'").bind(stamp,tx.id),
+        env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx+?,updated_at=? WHERE user_id=?").bind(tx.amount_ugx,stamp,tx.user_id),
+        env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) VALUES(?,?,?,'deposit',?,?)").bind(uuid(),tx.user_id,tx.id,tx.amount_ugx,stamp)
+      ]);
+    }
   } else if (type==="collection.failed" || type==="collection.cancelled") {
     await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=? WHERE idempotency_key=? AND status='processing'").bind(now(),ref).run();
   }
