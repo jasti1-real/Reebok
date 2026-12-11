@@ -121,13 +121,20 @@ function go(tab){["home","products","referrals","account"].forEach(t=>$(t+"Page"
 function renderProducts(){
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const cards=products.slice(0,7).map((p,index)=>{
-  const total=Number(p.daily_claim_ugx)*Number(p.duration_days);
   const photo=REEBOK_IMAGES[index%REEBOK_IMAGES.length];
-  return '<article class="product"><div class="product-photo"><img src="'+photo+'" alt="Reebok shoe '+(index+1)+'" loading="lazy"></div><div class="product-heading"><h3>Reebok Shoe '+(index+1)+'</h3><span class="status-pill">Not active</span></div><div class="product-meta"><div>Listed price<b>'+money(p.price_ugx)+'</b></div><div>Claimed daily amount<b>'+money(p.daily_claim_ugx)+'</b></div><div>Claimed duration<b>'+esc(p.duration_days)+' days</b></div><div>Claimed total<b>'+money(total)+'</b></div></div><p class="product-disclaimer">Displayed amounts are unverified and are not guaranteed earnings. Secure purchasing is not available yet.</p><div class="secondary full" style="text-align:center">Purchase option coming soon</div></article>';
+  return '<article class="product"><div class="product-photo"><img src="'+photo+'" alt="Reebok package '+(index+1)+'" loading="lazy"></div><div class="product-heading"><h3>Reebok Package '+(index+1)+'</h3><span class="status-pill">Review required</span></div><div class="product-meta"><div>Package price<b>'+money(p.price_ugx)+'</b></div><div>Package number<b>'+(index+1)+'</b></div></div><p class="product-disclaimer">Requesting a package does not charge your wallet or guarantee earnings. Your request will be reviewed before any payment is accepted.</p><button class="primary full" onclick="requestPurchase('+Number(p.id)+')">Request package</button></article>';
  }).join("");
  $("productGrid").innerHTML=cards;
 }
 function openMoney(type){if(type==="withdraw")return alert("Withdrawals are disabled until business, licensing, funds flow and MarzPay payout approval are verified.");$("modalRoot").innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>Add funds</h3><p class="muted">Approve the MarzPay prompt on your phone. Your wallet is credited only after a verified completion webhook.</p><div class="field"><label>Mobile money number</label><input id="moneyPhone" placeholder="+256700000000" value="'+currentUser.phone_e164+'"></div><div class="field"><label>Amount (UGX)</label><input id="moneyAmount" type="number" min="500" max="10000000" placeholder="Minimum 500"></div><div class="modal-actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="requestMoney()">Continue to MarzPay</button></div></div></div>';}
+async function requestPurchase(productId){
+ if(!confirm("Submit a request for this package? This is only a review request. No money will be deducted and no earnings are promised."))return;
+ try{
+  const result=await api("/api/purchase-requests",{method:"POST",body:JSON.stringify({productId})});
+  alert(result.message||"Your package request has been submitted for review.");
+  await loadDashboard();
+ }catch(e){alert(e.message);}
+}
 async function requestMoney(){
  const amount=Number($("moneyAmount").value),phone=$("moneyPhone").value.trim();
  if(!Number.isSafeInteger(amount)||amount<500||amount>10000000)return alert("Enter UGX 500 to UGX 10,000,000.");
