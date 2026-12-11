@@ -95,7 +95,7 @@ async function handle(req, env) {
   if (path === "/api/deposits" && method === "POST") {
     const b = await body(req), amount = Number(b?.amount);
     if (!Number.isSafeInteger(amount) || amount < 10000 || amount > 10000000) return fail("Minimum deposit is UGX 10,000; maximum is UGX 10,000,000.");
-    return fail("Obpay is the selected payment gateway, but its merchant API and verified callback are not configured yet. No payment has been requested.", 503);
+    return fail("MarzPay is the only selected payment gateway, but its collection API details and verified callback configuration are not confirmed yet. No payment has been requested.", 503);
   }
   if (path === "/api/purchases" && method === "POST") {
     const b = await body(req), productId = Number(b?.productId);
