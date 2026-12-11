@@ -154,7 +154,7 @@ async function marzWebhook(req, env) {
   if (!env.MARZPAY_WEBHOOK_SECRET) return fail("Webhook verification is not configured.",503);
   const raw = await req.text(), timestamp = req.headers.get("x-marzpay-timestamp") || "", header = req.headers.get("x-marzpay-signature") || "";
   const received = (header.match(/v1=([a-f0-9]+)/i) || [])[1] || "";
-  if (!timestamp || !received || !/^\\d+$/.test(timestamp) || Math.abs(Date.now()/1000-Number(timestamp)) > 300) return fail("Invalid webhook timestamp or signature.",401);
+  if (!timestamp || !received || !/^\d+$/.test(timestamp) || Math.abs(Date.now()/1000-Number(timestamp)) > 300) return fail("Invalid webhook timestamp or signature.",401);
   const key = await crypto.subtle.importKey("raw",enc.encode(env.MARZPAY_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const expected = hex(await crypto.subtle.sign("HMAC",key,enc.encode(timestamp+"."+raw)));
   const a=enc.encode(expected.toLowerCase()), b=enc.encode(received.toLowerCase());
