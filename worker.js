@@ -95,7 +95,30 @@ async function handle(req, env) {
   if (path === "/api/deposits" && method === "POST") {
     const b = await body(req), amount = Number(b?.amount);
     if (!Number.isSafeInteger(amount) || amount < 10000 || amount > 10000000) return fail("Minimum deposit is UGX 10,000; maximum is UGX 10,000,000.");
-    return fail("MarzPay is the only selected payment gateway, but its collection API details and verified callback configuration are not confirmed yet. No payment has been requested.", 503);
+    if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET || !env.MARZPAY_WEBHOOK_SECRET) return fail("MarzPay server credentials are not configured.",503);
+    const reference = uuid(), transactionId = uuid(), stamp = now();
+    const inserted = await env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at) VALUES(?,?, 'deposit',?,'processing','marzpay',?,'Reebok wallet deposit',?)").bind(transactionId,user.id,amount,reference,stamp).run();
+    if (!inserted?.meta?.changes) return fail("Could not create the deposit request. Please try again.",500);
+    const basic = btoa(env.MARZPAY_API_KEY + ":" + env.MARZPAY_API_SECRET);
+    let response, result;
+    try {
+      response = await fetch("https://wallet.wearemarz.com/api/v1/collect-money", {
+        method:"POST",
+        headers:{ "authorization":"Basic " + basic, "content-type":"application/json", "accept":"application/json" },
+        body:JSON.stringify({ amount, phone_number:user.phone_e164, country:"UG", reference, description:"Reebok wallet deposit", callback_url:"https://reebok-api.investmentreal95.workers.dev/api/webhooks/marzpay", metadata:[{ reebokUserId:user.id }] })
+      });
+      result = await response.json();
+    } catch (e) {
+      await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=? WHERE id=? AND status='processing'").bind(now(),transactionId).run();
+      return fail("MarzPay could not be reached. No deposit was confirmed; please try again.",502);
+    }
+    const remoteTx = result?.data?.transaction || result?.transaction || {};
+    if (!response.ok || !["success","processing","pending"].includes(String(result?.status || "").toLowerCase())) {
+      await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=?,description=? WHERE id=? AND status='processing'").bind(now(),"MarzPay rejected deposit request: "+String(result?.message || result?.error || response.status).slice(0,180),transactionId).run();
+      return json({error:"MarzPay could not start this deposit.",details:String(result?.message || result?.error || "Payment request rejected")},502);
+    }
+    if (remoteTx.uuid) await env.DB.prepare("UPDATE transactions SET provider_reference=? WHERE id=?").bind(remoteTx.uuid,transactionId).run();
+    return json({transactionId,reference,status:remoteTx.status || "processing",message:"Payment prompt requested from MarzPay. Approve it on your phone. Your Reebok wallet will update only after a verified successful callback."},202);
   }
   if (path === "/api/purchases" && method === "POST") {
     const b = await body(req), productId = Number(b?.productId);
@@ -129,37 +152,43 @@ async function createSession(userId, env) {
 }
 async function marzWebhook(req, env) {
   if (!env.MARZPAY_WEBHOOK_SECRET) return fail("Webhook verification is not configured.",503);
-  const raw = await req.text(), timestamp = req.headers.get("x-marzpay-timestamp") || "", sig = req.headers.get("x-marzpay-signature") || "";
-  if (!timestamp || !sig || Math.abs(Date.now()/1000-Number(timestamp)) > 300) return fail("Invalid webhook timestamp or signature.",401);
+  const raw = await req.text(), timestamp = req.headers.get("x-marzpay-timestamp") || "", header = req.headers.get("x-marzpay-signature") || "";
+  const received = (header.match(/v1=([a-f0-9]+)/i) || [])[1] || "";
+  if (!timestamp || !received || !/^\\d+$/.test(timestamp) || Math.abs(Date.now()/1000-Number(timestamp)) > 300) return fail("Invalid webhook timestamp or signature.",401);
   const key = await crypto.subtle.importKey("raw",enc.encode(env.MARZPAY_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  const expected = "v1=" + hex(await crypto.subtle.sign("HMAC",key,enc.encode(timestamp+"."+raw)));
-  if (expected.length !== sig.length || !crypto.subtle.timingSafeEqual) {
-    const a=enc.encode(expected),b=enc.encode(sig); let diff=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) diff|=(a[i]||0)^(b[i]||0); if(diff!==0) return fail("Invalid webhook signature.",401);
-  } else if (expected !== sig) return fail("Invalid webhook signature.",401);
-  let event; try { event=JSON.parse(raw); } catch { return fail("Invalid payload."); }
+  const expected = hex(await crypto.subtle.sign("HMAC",key,enc.encode(timestamp+"."+raw)));
+  const a=enc.encode(expected.toLowerCase()), b=enc.encode(received.toLowerCase());
+  let diff=a.length^b.length; for(let i=0;i<Math.max(a.length,b.length);i++) diff|=(a[i]||0)^(b[i]||0);
+  if(diff!==0) return fail("Invalid webhook signature.",401);
+  let parsed; try { parsed=JSON.parse(raw); } catch { return fail("Invalid webhook payload."); }
+  const event = parsed?.data && parsed?.event_type ? {...parsed.data,event_type:parsed.event_type} : parsed;
   const ref=event?.transaction?.reference, status=event?.transaction?.status, type=event?.event_type;
-  if (!ref || !type) return fail("Missing event reference.");
-  let completedTx = null;
-  if (type==="collection.completed" && status==="completed") {
-    completedTx = await env.DB.prepare("SELECT id,user_id,amount_ugx FROM transactions WHERE idempotency_key=? AND status='processing'").bind(ref).first();
-    const paidAmount = Number(event?.transaction?.amount?.raw);
-    const currency = event?.transaction?.amount?.currency;
-    if (!completedTx || !Number.isSafeInteger(paidAmount) || paidAmount !== completedTx.amount_ugx || currency !== "UGX") return fail("Webhook payment does not match the pending deposit.", 409);
-  }
-  const existing=await env.DB.prepare("SELECT id FROM webhook_events WHERE event_reference=?").bind(ref+":"+type).first();
-  if (existing) return json({received:true,duplicate:true});
-  await env.DB.prepare("INSERT INTO webhook_events(id,provider,event_reference,payload_json,created_at,processed_at) VALUES(?,'marzpay',?,?,?,?)").bind(uuid(),ref+":"+type,raw,now(),now()).run();
-  if (completedTx) {
-    const stamp = now();
+  if (!ref || !type) return fail("Missing event reference or event type.");
+  const dedupeKey=String(ref)+":"+String(type);
+  const existing=await env.DB.prepare("SELECT id FROM webhook_events WHERE event_reference=?").bind(dedupeKey).first();
+  if(existing) return json({received:true,duplicate:true});
+  const stamp=now();
+  if(type==="collection.completed" && status==="completed") {
+    const tx=await env.DB.prepare("SELECT id,user_id,amount_ugx FROM transactions WHERE idempotency_key=? AND status IN ('processing','completed') AND type='deposit'").bind(ref).first();
+    const paid=Number(event?.transaction?.amount?.raw), currency=event?.transaction?.amount?.currency;
+    if(!tx || !Number.isSafeInteger(paid) || paid!==Number(tx.amount_ugx) || currency!=="UGX") return fail("Completed collection does not match a Reebok deposit.",409);
     await env.DB.batch([
-      env.DB.prepare("UPDATE transactions SET status='completed',completed_at=? WHERE id=? AND status='processing'").bind(stamp,completedTx.id),
-      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx+?,updated_at=? WHERE user_id=?").bind(completedTx.amount_ugx,stamp,completedTx.user_id),
-      env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) VALUES(?,?,?,'deposit',?,?)").bind(uuid(),completedTx.user_id,completedTx.id,completedTx.amount_ugx,stamp)
+      env.DB.prepare("INSERT INTO webhook_events(id,provider,event_reference,payload_json,created_at,processed_at) VALUES(?,'marzpay',?,?,?,?)").bind(uuid(),dedupeKey,raw,stamp,stamp),
+      env.DB.prepare("UPDATE transactions SET status='completed',completed_at=? WHERE id=? AND status='processing'").bind(stamp,tx.id),
+      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx+?,updated_at=? WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM wallet_ledger WHERE transaction_id=?)").bind(tx.amount_ugx,stamp,tx.user_id,tx.id),
+      env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) SELECT ?,?,?, 'deposit',?,? WHERE EXISTS(SELECT 1 FROM transactions WHERE id=? AND status='completed') AND NOT EXISTS(SELECT 1 FROM wallet_ledger WHERE transaction_id=?)").bind(uuid(),tx.user_id,tx.id,tx.amount_ugx,stamp,tx.id,tx.id)
     ]);
-  } else if (type==="collection.failed" || type==="collection.cancelled") {
-    await env.DB.prepare("UPDATE transactions SET status='failed',completed_at=? WHERE idempotency_key=? AND status='processing'").bind(now(),ref).run();
+    return json({received:true});
   }
-  return json({received:true});
+  if(type==="collection.failed" || type==="collection.cancelled") {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO webhook_events(id,provider,event_reference,payload_json,created_at,processed_at) VALUES(?,'marzpay',?,?,?,?)").bind(uuid(),dedupeKey,raw,stamp,stamp),
+      env.DB.prepare("UPDATE transactions SET status='failed',completed_at=? WHERE idempotency_key=? AND type='deposit' AND status='processing'").bind(stamp,ref)
+    ]);
+    return json({received:true});
+  }
+  await env.DB.prepare("INSERT INTO webhook_events(id,provider,event_reference,payload_json,created_at,processed_at) VALUES(?,'marzpay',?,?,?,?)").bind(uuid(),dedupeKey,raw,stamp,stamp).run();
+  return json({received:true,ignored:true});
 }
 export default {
  async fetch(request, env) {
