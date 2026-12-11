@@ -89,7 +89,8 @@ async function handle(req, env) {
   if (path === "/api/me" && method === "GET") {
     const stats = await env.DB.prepare("SELECT w.balance_ugx balance, COALESCE(SUM(CASE WHEN t.type='deposit' AND t.status='completed' THEN t.amount_ugx ELSE 0 END),0) deposited, COALESCE(SUM(CASE WHEN t.type='withdrawal' AND t.status='completed' THEN t.amount_ugx ELSE 0 END),0) withdrawn FROM wallets w LEFT JOIN transactions t ON t.user_id=w.user_id WHERE w.user_id=? GROUP BY w.user_id").bind(user.id).first();
     const tx = await env.DB.prepare("SELECT id,type,amount_ugx,status,created_at FROM transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
-    return json({ user, totals: stats, transactions: tx.results });
+    const purchased = await env.DB.prepare("SELECT p.id,p.product_id,p.price_ugx,p.status,p.created_at,pr.name FROM purchases p JOIN products pr ON pr.id=p.product_id WHERE p.user_id=? ORDER BY p.created_at DESC LIMIT 30").bind(user.id).all();
+    return json({ user, totals: stats, transactions: tx.results, purchases:purchased.results });
   }
   if (path === "/api/deposits" && method === "POST") {
     if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET || !env.MARZPAY_WEBHOOK_SECRET) return fail("MarzPay is not configured. Add the three secrets in Cloudflare before enabling collections.", 503);
@@ -107,16 +108,26 @@ async function handle(req, env) {
     await env.DB.prepare("UPDATE transactions SET provider_reference=? WHERE id=?").bind(result?.data?.transaction?.uuid || null,id).run();
     return json({ transactionId:id, status:result?.data?.transaction?.status || "processing", message:"Approve the payment prompt on your phone. Balance changes only after a verified completion webhook." },202);
   }
-  if (path === "/api/purchase-requests" && method === "POST") {
+  if (path === "/api/purchases" && method === "POST") {
     const b = await body(req), productId = Number(b?.productId);
     if (!Number.isSafeInteger(productId) || productId < 1) return fail("Choose a valid package.");
     const product = await env.DB.prepare("SELECT id,name,price_ugx,active FROM products WHERE id=?").bind(productId).first();
-    if (!product) return fail("Package not found.", 404);
-    const pending = await env.DB.prepare("SELECT id FROM purchases WHERE user_id=? AND product_id=? AND status='pending_review' LIMIT 1").bind(user.id, productId).first();
-    if (pending) return json({ purchaseId: pending.id, status: "pending_review", message: "You already have a request for this package awaiting review." }, 200);
-    const id = uuid();
-    await env.DB.prepare("INSERT INTO purchases(id,user_id,product_id,price_ugx,status,created_at) VALUES(?,?,?,?, 'pending_review', ?)").bind(id,user.id,product.id,product.price_ugx,now()).run();
-    return json({ purchaseId:id, status:"pending_review", message:"Your package request has been submitted for review. No money was deducted. Payment and any earnings remain disabled pending verification." },202);
+    if (!product || product.active !== 1) return fail("This package is not available for purchase.", 409);
+    const existing = await env.DB.prepare("SELECT id,status FROM purchases WHERE user_id=? AND product_id=? AND status IN ('purchased','active') LIMIT 1").bind(user.id, productId).first();
+    if (existing) return fail("You have already purchased this package.", 409);
+    const wallet = await env.DB.prepare("SELECT balance_ugx FROM wallets WHERE user_id=?").bind(user.id).first();
+    if (!wallet || Number(wallet.balance_ugx) < Number(product.price_ugx)) {
+      return json({ error:"Your wallet balance is too low for this package.", code:"INSUFFICIENT_FUNDS", required:product.price_ugx, balance:wallet?.balance_ugx || 0 }, 409);
+    }
+    const purchaseId=uuid(), transactionId=uuid(), stamp=now();
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx-?,updated_at=? WHERE user_id=? AND balance_ugx>=?").bind(product.price_ugx,stamp,user.id,product.price_ugx),
+      env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at,completed_at) SELECT ?,?,'purchase',?,'completed','wallet',?,?,?,? WHERE changes()=1").bind(transactionId,user.id,product.price_ugx,purchaseId,"Reebok package purchase: "+product.name,stamp,stamp),
+      env.DB.prepare("INSERT INTO purchases(id,user_id,product_id,price_ugx,status,created_at) SELECT ?,?,?,?,'purchased',? WHERE EXISTS(SELECT 1 FROM transactions WHERE id=? AND user_id=?)").bind(purchaseId,user.id,product.id,product.price_ugx,stamp,transactionId,user.id),
+      env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) SELECT ?,?,?, 'purchase',?,? WHERE EXISTS(SELECT 1 FROM transactions WHERE id=? AND user_id=?)").bind(uuid(),user.id,transactionId,-Number(product.price_ugx),stamp,transactionId,user.id)
+    ]);
+    if (!results?.[0]?.meta?.changes) return fail("Your wallet balance changed. Refresh your balance and try again.",409);
+    return json({ purchaseId, transactionId, status:"purchased", balance: Number(wallet.balance_ugx)-Number(product.price_ugx), message:"Package purchased successfully. The price was deducted from your Reebok wallet. This purchase does not activate daily earnings or guarantee returns." },201);
   }
   if (path === "/api/withdrawals" && method === "POST") return fail("Withdrawals are disabled pending business, licensing, funds-flow and MarzPay payout approval.", 403);
   return fail("Not found.", 404);
