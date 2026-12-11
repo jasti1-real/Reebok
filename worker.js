@@ -121,7 +121,7 @@ async function handle(req, env) {
     }
     const purchaseId=uuid(), transactionId=uuid(), stamp=now();
     const results=await env.DB.batch([
-      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx-?,updated_at=? WHERE user_id=? AND balance_ugx>=?").bind(product.price_ugx,stamp,user.id,product.price_ugx),
+      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx-?,updated_at=? WHERE user_id=? AND balance_ugx>=? AND NOT EXISTS(SELECT 1 FROM purchases WHERE user_id=? AND product_id=? AND status IN ('purchased','active'))").bind(product.price_ugx,stamp,user.id,product.price_ugx,user.id,product.id),
       env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at,completed_at) SELECT ?,?,'purchase',?,'completed','wallet',?,?,?,? WHERE changes()=1").bind(transactionId,user.id,product.price_ugx,purchaseId,"Reebok package purchase: "+product.name,stamp,stamp),
       env.DB.prepare("INSERT INTO purchases(id,user_id,product_id,price_ugx,status,created_at) SELECT ?,?,?,?,'purchased',? WHERE EXISTS(SELECT 1 FROM transactions WHERE id=? AND user_id=?)").bind(purchaseId,user.id,product.id,product.price_ugx,stamp,transactionId,user.id),
       env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) SELECT ?,?,?, 'purchase',?,? WHERE EXISTS(SELECT 1 FROM transactions WHERE id=? AND user_id=?)").bind(uuid(),user.id,transactionId,-Number(product.price_ugx),stamp,transactionId,user.id)
