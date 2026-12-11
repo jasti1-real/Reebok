@@ -51,3 +51,9 @@ MarzPay documentation: https://wallet.wearemarz.com/documentation/
 - `POST /api/deposits` (Bearer token; requires MarzPay secrets)
 - `POST /api/webhooks/marzpay` (signed provider callback)
 - `POST /api/withdrawals` intentionally disabled
+
+## Frontend hosting
+
+- Cloudflare Pages project: `reebok`
+- Production branch: `main`
+- Frontend API base: `https://reebok-api.investmentreal95.workers.dev`
