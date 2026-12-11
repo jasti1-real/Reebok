@@ -135,7 +135,11 @@ async function marzWebhook(req, env) {
 }
 export default {
  async fetch(request, env) {
+  const requestId = crypto.randomUUID();
   try { return cors(await handle(request,env), request.headers.get("origin")); }
-  catch (e) { console.error(JSON.stringify({level:"error",message:String(e)})); return cors(fail("Internal server error.",500),request.headers.get("origin")); }
+  catch (e) {
+   console.error(JSON.stringify({level:"error",requestId,path:new URL(request.url).pathname,message:String(e),stack:e?.stack || null}));
+   return cors(json({error:"Internal server error.",requestId},500),request.headers.get("origin"));
+  }
  }
 };
