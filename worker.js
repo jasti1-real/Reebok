@@ -74,6 +74,18 @@ async function handle(req, env) {
   if (path === "/api/webhooks/marzpay" && method === "POST") return await marzWebhook(req, env);
   const user = await auth(req, env);
   if (!user) return fail("Please log in.", 401);
+  if (path === "/api/password" && method === "POST") {
+    const b = await body(req);
+    if (!b || typeof b.currentPassword !== "string" || typeof b.newPassword !== "string") return fail("Enter your current and new password.");
+    if (b.newPassword.length < 10) return fail("Use at least 10 characters for your new password.");
+    const record = await env.DB.prepare("SELECT password_hash FROM users WHERE id=?").bind(user.id).first();
+    if (!record || !(await passwordOk(b.currentPassword, record.password_hash))) return fail("Your current password is incorrect.", 401);
+    const updatedHash = await passwordHash(b.newPassword);
+    await env.DB.prepare("UPDATE users SET password_hash=? WHERE id=?").bind(updatedHash, user.id).run();
+    const currentToken = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND token_hash<>?").bind(user.id, await digest(currentToken)).run();
+    return json({ message: "Password updated. Other active sessions have been signed out." });
+  }
   if (path === "/api/me" && method === "GET") {
     const stats = await env.DB.prepare("SELECT w.balance_ugx balance, COALESCE(SUM(CASE WHEN t.type='deposit' AND t.status='completed' THEN t.amount_ugx ELSE 0 END),0) deposited, COALESCE(SUM(CASE WHEN t.type='withdrawal' AND t.status='completed' THEN t.amount_ugx ELSE 0 END),0) withdrawn FROM wallets w LEFT JOIN transactions t ON t.user_id=w.user_id WHERE w.user_id=? GROUP BY w.user_id").bind(user.id).first();
     const tx = await env.DB.prepare("SELECT id,type,amount_ugx,status,created_at FROM transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all();
