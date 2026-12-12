@@ -92,6 +92,38 @@ async function handle(req, env) {
     const purchased = await env.DB.prepare("SELECT p.id,p.product_id,p.price_ugx,p.status,p.created_at,pr.name FROM purchases p JOIN products pr ON pr.id=p.product_id WHERE p.user_id=? ORDER BY p.created_at DESC LIMIT 30").bind(user.id).all();
     return json({ user, totals: stats, transactions: tx.results, purchases:purchased.results });
   }
+  if (path.startsWith("/api/deposits/") && path.endsWith("/status") && method === "GET") {
+    const depositId = decodeURIComponent(path.slice("/api/deposits/".length, -"/status".length));
+    if (!depositId || depositId.length > 128) return fail("Invalid deposit reference.");
+    const tx = await env.DB.prepare("SELECT id,amount_ugx,status,provider_reference FROM transactions WHERE id=? AND user_id=? AND type='deposit'").bind(depositId,user.id).first();
+    if (!tx) return fail("Deposit record not found.",404);
+    if (!tx.provider_reference) return fail("This deposit has no MarzPay transaction UUID to check yet.",409);
+    if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET) return fail("MarzPay credentials are not configured.",503);
+    const credentials = btoa(env.MARZPAY_API_KEY + ":" + env.MARZPAY_API_SECRET);
+    const response = await fetch("https://wallet.wearemarz.com/api/v1/transactions/" + encodeURIComponent(tx.provider_reference), {
+      method: "GET",
+      headers: { "Authorization": "Basic " + credentials, "Accept": "application/json" }
+    });
+    let result;
+    try { result = await response.json(); } catch { return fail("MarzPay returned an unreadable response.",502); }
+    if (!response.ok) return json({ error: "MarzPay status lookup failed.", providerStatus: response.status },502);
+    const transaction = result?.transaction || result?.data?.transaction || result?.data || result;
+    const providerStatus = String(transaction?.status || "").toLowerCase();
+    if (!["pending","processing","completed","failed","cancelled"].includes(providerStatus)) return fail("MarzPay returned an unrecognized transaction status.",502);
+    const amount = transaction?.amount?.raw ?? transaction?.amount;
+    const currency = transaction?.amount?.currency || transaction?.currency || null;
+    const amountMatches = Number(amount) === Number(tx.amount_ugx) && currency === "UGX";
+    return json({
+      depositId: tx.id,
+      recordedStatus: tx.status,
+      providerStatus,
+      amountMatches,
+      providerAmount: Number.isFinite(Number(amount)) ? Number(amount) : null,
+      providerCurrency: currency,
+      walletCredited: false,
+      note: "Read-only status check. This endpoint does not credit wallets or activate investment earnings."
+    });
+  }
   if (path === "/api/deposits" && method === "POST") return fail("MarzPay deposits are temporarily disabled pending verification of genuine goods or services, clear customer terms, and the complete payment and refund process.", 403);
   if (path === "/api/purchases" && method === "POST") return fail("Package purchases are disabled until the underlying goods or services and customer terms are verified.", 403);
   if (path === "/api/withdrawals" && method === "POST") return fail("Withdrawals are disabled pending business, licensing, funds-flow and MarzPay payout approval.", 403);
