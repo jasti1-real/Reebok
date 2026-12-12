@@ -102,12 +102,16 @@ async function register(){
  if(!username||!phone||!password||!confirm)return authMessage("Complete all required fields.");
  if(password!==confirm)return authMessage("Passwords do not match.");
  if(password.length<10)return authMessage("Use at least 10 characters for a stronger password.");
+ const button=$("registerForm").querySelector("button.primary");button.disabled=true;button.textContent="Creating account…";
  try{setSession(await api("/api/register",{method:"POST",body:JSON.stringify({username,phone,password,referralCode:$("regRef").value.trim()})}));}
- catch(e){authMessage(e.message);}
+ catch(e){authMessage(e.message);button.disabled=false;button.textContent="Create account";}
 }
 async function login(){
+ const button=$("loginForm").querySelector("button.primary");
+ if(!$("loginUser").value.trim()||!$("loginPass").value)return authMessage("Enter your username or phone number and password.");
+ button.disabled=true;button.textContent="Logging in…";
  try{setSession(await api("/api/login",{method:"POST",body:JSON.stringify({login:$("loginUser").value.trim(),password:$("loginPass").value})}));}
- catch(e){authMessage(e.message);}
+ catch(e){authMessage(e.message);button.disabled=false;button.textContent="Log in";}
 }
 function setSession(d){sessionToken=d.token;localStorage.setItem("reebok_api_token",sessionToken);currentUser=d.user;openApp();}
 function openApp(){$("auth").classList.add("hidden");$("app").classList.remove("hidden");loadDashboard().catch(e=>alert(e.message));}
