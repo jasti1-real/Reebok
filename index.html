@@ -156,7 +156,18 @@ function render(transactions=[]){
  $("refRows").innerHTML='<tr><td colspan="3" class="muted">Referral tracking is not enabled yet. No referral commissions are being credited.</td></tr>';
 }
 function invite(){return location.origin+location.pathname+"?ref="+(currentUser?.referral_code||"");}
-function copyInvite(){navigator.clipboard?.writeText(invite()).then(()=>alert("Invitation link copied.")).catch(()=>prompt("Copy your invitation link:",invite()));}
+async function copyInvite(){
+ const link=invite();
+ try{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(link);alert("Invitation link copied.");return;}
+  throw new Error("Clipboard access unavailable.");
+ }catch{
+  const field=document.createElement("textarea");field.value=link;field.setAttribute("readonly","");field.style.position="fixed";field.style.opacity="0";document.body.appendChild(field);field.select();
+  let copied=false;try{copied=document.execCommand("copy");}catch{}
+  field.remove();
+  if(copied)alert("Invitation link copied.");else prompt("Copy your invitation link:",link);
+ }
+}
 function go(tab){["home","products","referrals","account"].forEach(t=>$(t+"Page").classList.toggle("hidden",t!==tab));document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));window.scrollTo({top:0,behavior:"smooth"});}
 function renderProducts(){
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
