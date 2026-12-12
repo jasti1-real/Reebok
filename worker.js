@@ -59,8 +59,14 @@ async function handle(req, env) {
     const ref = typeof b.referralCode === "string" ? await env.DB.prepare("SELECT id FROM users WHERE referral_code=?").bind(b.referralCode.trim()).first() : null;
     const id = uuid(), code = "RB" + hex(crypto.getRandomValues(new Uint8Array(4))).toUpperCase(), created = now();
     const hash = await passwordHash(b.password);
-    await env.DB.prepare("INSERT INTO users(id,username,phone_e164,password_hash,referral_code,referred_by,created_at) VALUES(?,?,?,?,?,?,?)").bind(id,b.username.trim(),phone,hash,code,ref?.id || null,created).run();
-    await env.DB.prepare("INSERT INTO wallets(user_id,balance_ugx,updated_at) VALUES(?,0,?)").bind(id,created).run();
+    const welcomeBonusId = uuid();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users(id,username,phone_e164,password_hash,referral_code,referred_by,created_at) VALUES(?,?,?,?,?,?,?)").bind(id,b.username.trim(),phone,hash,code,ref?.id || null,created),
+      env.DB.prepare("INSERT INTO wallets(user_id,balance_ugx,updated_at) VALUES(?,0,?)").bind(id,created),
+      env.DB.prepare("INSERT INTO transactions(id,user_id,type,amount_ugx,status,provider,idempotency_key,description,created_at,completed_at) VALUES(?,?,'bonus',?,'completed',NULL,?,?,?,?)").bind(welcomeBonusId,id,2000,"welcome_bonus:"+id,"Reebok signup welcome bonus",created,created),
+      env.DB.prepare("UPDATE wallets SET balance_ugx=balance_ugx+2000,updated_at=? WHERE user_id=?").bind(created,id),
+      env.DB.prepare("INSERT INTO wallet_ledger(id,user_id,transaction_id,entry_type,amount_ugx,created_at) VALUES(?,?,?,'welcome_bonus',?,?)").bind(uuid(),id,welcomeBonusId,2000,created)
+    ]);
     return await createSession(id, env);
   }
   if (path === "/api/login" && method === "POST") {
