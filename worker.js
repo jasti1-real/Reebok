@@ -78,6 +78,43 @@ async function handle(req, env) {
     return await createSession(user.id, env);
   }
   if (path === "/api/webhooks/marzpay" && method === "POST") return await marzWebhook(req, env);
+  // Admin-only, read-only MarzPay diagnostic. Never changes Reebok records or balances.
+  if (path === "/admin/marzpay/transaction-status" && method === "GET") {
+    const expectedToken = env.REBOOK_DIAGNOSTIC_TOKEN;
+    const suppliedToken = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+    if (!expectedToken) return fail("Diagnostic access is not configured.", 503);
+    if (!suppliedToken || suppliedToken.length !== expectedToken.length ||
+        !crypto.subtle.timingSafeEqual) {
+      return fail("Unauthorized.", 401);
+    }
+    const a = enc.encode(suppliedToken), b = enc.encode(expectedToken);
+    let mismatch = a.length ^ b.length;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) mismatch |= (a[i] || 0) ^ (b[i] || 0);
+    if (mismatch !== 0) return fail("Unauthorized.", 401);
+    const reference = url.searchParams.get("reference") || "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(reference)) return fail("Enter a valid transaction UUID.");
+    if (!env.MARZPAY_API_KEY || !env.MARZPAY_API_SECRET) return fail("MarzPay credentials are not configured.", 503);
+    const credentials = btoa(env.MARZPAY_API_KEY + ":" + env.MARZPAY_API_SECRET);
+    const response = await fetch("https://wallet.wearemarz.com/api/v1/transactions/" + encodeURIComponent(reference), {
+      method: "GET",
+      headers: { "Authorization": "Basic " + credentials, "Accept": "application/json" }
+    });
+    let result;
+    try { result = await response.json(); } catch { return fail("MarzPay returned an unreadable response.", 502); }
+    if (!response.ok) return json({ error: "MarzPay status lookup failed.", providerStatus: response.status }, 502);
+    const transaction = result?.transaction || result?.data?.transaction || result?.data || result;
+    const providerStatus = String(transaction?.status || "").toLowerCase();
+    const amount = transaction?.amount?.raw ?? transaction?.amount;
+    const currency = transaction?.amount?.currency || transaction?.currency || null;
+    return json({
+      found: true,
+      providerStatus: ["pending","processing","completed","failed","cancelled"].includes(providerStatus) ? providerStatus : "unrecognized",
+      amount: Number.isFinite(Number(amount)) ? Number(amount) : null,
+      currency,
+      walletCredited: false,
+      note: "Read-only provider lookup. No Reebok transaction, wallet, earnings, or payout records were changed."
+    });
+  }
   const user = await auth(req, env);
   if (!user) return fail("Please log in.", 401);
   if (path === "/api/logout" && method === "POST") {
