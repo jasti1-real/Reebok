@@ -123,7 +123,10 @@ function render(transactions=[]){
  const link=invite();$("homeInvite").textContent=link;$("refInvite").textContent=link;$("refCode").textContent=currentUser.referral_code||"Not assigned";
  $("activeProducts").innerHTML=myPurchases.length?myPurchases.map(p=>'<div class="empty" style="text-align:left;margin-bottom:8px"><b>'+String(p.name)+'</b><br>Paid: '+money(p.price_ugx)+' · '+String(p.status)+'<br><small>'+new Date(p.created_at).toLocaleString()+'</small><br><small>Daily earnings are not activated or guaranteed.</small></div>').join(""):'<div class="empty">No packages purchased yet.</div>';
  renderProducts();
- $("ledgerRows").innerHTML=transactions.length?transactions.map(t=>'<tr><td>'+t.type+'</td><td>'+new Date(t.created_at).toLocaleString()+'</td><td>'+money(t.amount_ugx)+'</td><td>'+t.status+'</td></tr>').join(""):'<tr><td colspan="4" class="muted">No transactions yet.</td></tr>';
+ const safeText=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const txLabel=v=>({bonus:"Welcome bonus",deposit:"Deposit",withdrawal:"Withdrawal",purchase:"Package purchase",referral:"Referral reward"}[String(v||"").toLowerCase()]||String(v||"Transaction").replace(/[_-]+/g," ").replace(/\\b\\w/g,c=>c.toUpperCase()));
+ const txStatus=v=>{const s=String(v||"unknown").toLowerCase();return '<span class="status-pill">'+safeText(s.replace(/[_-]+/g," "))+'</span>';};
+ $("ledgerRows").innerHTML=transactions.length?transactions.map(t=>'<tr><td><b>'+safeText(txLabel(t.type))+'</b><br><small class="muted">Ref: '+safeText(String(t.id||"").slice(0,12))+'</small></td><td>'+safeText(t.created_at?new Date(t.created_at).toLocaleString():"—")+'</td><td>'+money(t.amount_ugx)+'</td><td>'+txStatus(t.status)+'</td></tr>').join(""):'<tr><td colspan="4" class="muted">No transactions yet.</td></tr>';
  $("refRows").innerHTML='<tr><td colspan="3" class="muted">Referral tracking is not enabled yet. No referral commissions are being credited.</td></tr>';
 }
 function invite(){return location.origin+location.pathname+"?ref="+(currentUser?.referral_code||"");}
