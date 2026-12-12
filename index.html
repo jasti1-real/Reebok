@@ -274,16 +274,18 @@ async function submitPassword(event){
 }
 let installPromptEvent=null;
 window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPromptEvent=event;});
-window.addEventListener("appinstalled",()=>{installPromptEvent=null;alert("Reebok has been installed on your device.");});
+window.addEventListener("appinstalled",()=>{installPromptEvent=null;alert("Reebok installation completed. Look for Reebok in your app drawer or home screen.");});
 async function installApp(){
  if(installPromptEvent){
-  installPromptEvent.prompt();
-  const choice=await installPromptEvent.userChoice;
+  const promptEvent=installPromptEvent;
   installPromptEvent=null;
-  if(choice?.outcome!=="accepted") alert("Installation was cancelled. You can try again later.");
+  await promptEvent.prompt();
+  const choice=await promptEvent.userChoice;
+  if(choice?.outcome==="accepted") alert("Reebok installation started. Follow the phone prompt to finish.");
+  else alert("Installation was not completed. Try Chrome menu > Install app.");
   return;
  }
- alert("Reebok cannot open the install prompt right now. In Chrome, open the three-dot menu and choose 'Install app' or 'Add to Home screen'. Then follow the instructions to add Reebok to your phone.");
+ alert("To install Reebok, open this website in Google Chrome, tap the three dots in the top-right corner, then choose Install app. If Chrome still says it is already installed, open Chrome Settings > Site settings > All sites > reebok-41e.pages.dev > Clear & reset, reload this website, and try Install app again.");
 }
 if("serviceWorker" in navigator && location.protocol==="https:"){
  window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
