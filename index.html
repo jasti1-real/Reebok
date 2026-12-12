@@ -38,7 +38,7 @@
   <section id="homePage">
    <div class="welcome"><div><p class="muted" style="margin:0">Your dashboard</p><h1>Welcome, <span id="welcomeName">there</span> 👋</h1></div><span class="muted" id="today"></span></div>
    <div class="hero home-hero"><div><span class="hero-kicker">YOUR REEBOK SPACE</span><h2>Welcome to your next move.</h2><p>Track your account activity and explore the Reebok platform.</p><span class="hero-state">ACCOUNT OVERVIEW</span></div><div class="hero-img"><img src="https://raw.githubusercontent.com/jasti1-real/Reebok/main/image%203.jpg" alt="Reebok featured image"></div></div>
-   <div class="section-heading"><h2>Account overview</h2><span class="status-pill">Live account data</span></div><div class="stats">
+   <div class="section-heading"><h2>Account overview</h2><button class="secondary" id="refreshDashboardBtn" type="button" onclick="refreshDashboard()">↻ Refresh</button></div><div class="stats">
     <div class="stat"><span class="ico">💳</span><div class="label">Account balance</div><div class="value" id="sBalance">UGX 0</div></div>
     <div class="stat"><span class="ico">⬇️</span><div class="label">Total deposited</div><div class="value" id="sDeposit">UGX 0</div></div>
     <div class="stat"><span class="ico">☀️</span><div class="label">Today's earnings</div><div class="value" id="sToday">UGX 0</div></div>
@@ -122,6 +122,12 @@ function dashboardMessage(message,withRetry=false){
  if(withRetry){const retry=document.createElement("button");retry.type="button";retry.className="secondary";retry.textContent="Try again";retry.style.marginLeft="10px";retry.addEventListener("click",()=>loadDashboard());notice.appendChild(retry);}
 }
 function openApp(){$("auth").classList.add("hidden");$("app").classList.remove("hidden");loadDashboard();}
+async function refreshDashboard(){
+ const button=$("refreshDashboardBtn");
+ if(button){button.disabled=true;button.textContent="Refreshing…";}
+ try{await loadDashboard();}
+ finally{if(button){button.disabled=false;button.textContent="↻ Refresh";}}
+}
 async function loadDashboard(){
  dashboardMessage("Loading your account…");
  try{
