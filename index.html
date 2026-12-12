@@ -119,13 +119,14 @@ function dashboardMessage(message,withRetry=false){
  const notice=$("dashboardNotice");if(!notice)return;
  notice.classList.remove("hidden");notice.innerHTML="";
  const label=document.createElement("span");label.textContent=message;notice.appendChild(label);
- if(withRetry){const retry=document.createElement("button");retry.type="button";retry.className="secondary";retry.textContent="Try again";retry.style.marginLeft="10px";retry.addEventListener("click",()=>loadDashboard());notice.appendChild(retry);}
+ if(withRetry){const retry=document.createElement("button");retry.type="button";retry.className="secondary";retry.textContent="Try again";retry.style.marginLeft="10px";retry.addEventListener("click",()=>loadDashboard().catch(()=>{}));notice.appendChild(retry);}
 }
-function openApp(){$("auth").classList.add("hidden");$("app").classList.remove("hidden");loadDashboard();}
+function openApp(){$("auth").classList.add("hidden");$("app").classList.remove("hidden");loadDashboard().catch(()=>{});}
 async function refreshDashboard(){
  const button=$("refreshDashboardBtn");
  if(button){button.disabled=true;button.textContent="Refreshing…";}
  try{await loadDashboard();}
+ catch{}
  finally{if(button){button.disabled=false;button.textContent="↻ Refresh";}}
 }
 async function loadDashboard(){
