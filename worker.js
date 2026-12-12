@@ -91,7 +91,7 @@ async function handle(req, env) {
   // Admin-only, read-only MarzPay diagnostic. Never changes Reebok records or balances.
   if (path === "/admin/marzpay/transaction-status" && method === "GET") {
     const expectedToken = env.REBOOK_DIAGNOSTIC_TOKEN;
-    const suppliedToken = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+    const suppliedToken = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (!expectedToken) return fail("Diagnostic access is not configured.", 503);
     if (!suppliedToken || suppliedToken.length !== expectedToken.length) {
       return fail("Unauthorized.", 401);
@@ -127,7 +127,7 @@ async function handle(req, env) {
   const user = await auth(req, env);
   if (!user) return fail("Please log in.", 401);
   if (path === "/api/logout" && method === "POST") {
-    const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+    const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=? AND user_id=?").bind(await digest(token), user.id).run();
     return json({ message: "You have been logged out." });
   }
