@@ -83,8 +83,7 @@ async function handle(req, env) {
     const expectedToken = env.REBOOK_DIAGNOSTIC_TOKEN;
     const suppliedToken = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
     if (!expectedToken) return fail("Diagnostic access is not configured.", 503);
-    if (!suppliedToken || suppliedToken.length !== expectedToken.length ||
-        !crypto.subtle.timingSafeEqual) {
+    if (!suppliedToken || suppliedToken.length !== expectedToken.length) {
       return fail("Unauthorized.", 401);
     }
     const a = enc.encode(suppliedToken), b = enc.encode(expectedToken);
