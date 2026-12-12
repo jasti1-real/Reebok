@@ -80,6 +80,13 @@ async function api(path, options={}) {
  if(sessionToken) headers.authorization="Bearer "+sessionToken;
  const res=await fetch(API_BASE+path,{...options,headers});
  const data=await res.json().catch(()=>({error:"Invalid server response."}));
+ if(res.status===401&&sessionToken&&!["/api/login","/api/register","/api/logout"].includes(path)){
+  sessionToken="";currentUser=null;totals={};products=[];myPurchases=[];
+  localStorage.removeItem("reebok_api_token");
+  $("app")?.classList.add("hidden");$("auth")?.classList.remove("hidden");
+  showAuth("login");
+  if($("authMsg"))$("authMsg").textContent="Your session has expired. Please log in again.";
+ }
  if(!res.ok) throw new Error(data.error||"Request failed.");
  return data;
 }
