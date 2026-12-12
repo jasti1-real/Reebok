@@ -80,6 +80,11 @@ async function handle(req, env) {
   if (path === "/api/webhooks/marzpay" && method === "POST") return await marzWebhook(req, env);
   const user = await auth(req, env);
   if (!user) return fail("Please log in.", 401);
+  if (path === "/api/logout" && method === "POST") {
+    const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+    if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=? AND user_id=?").bind(await digest(token), user.id).run();
+    return json({ message: "You have been logged out." });
+  }
   if (path === "/api/password" && method === "POST") {
     const b = await body(req);
     if (!b || typeof b.currentPassword !== "string" || typeof b.newPassword !== "string") return fail("Enter your current and new password.");
