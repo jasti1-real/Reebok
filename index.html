@@ -291,8 +291,7 @@ async function installApp(){
   if(choice?.outcome!=="accepted") alert("Installation was cancelled. You can try again later.");
   return;
  }
- if(window.matchMedia("(display-mode: standalone)").matches){alert("Reebok is already installed.");return;}
- alert("To install Reebok, open your browser menu and choose 'Add to Home screen' or 'Install app'.");
+ alert("Reebok cannot open the install prompt right now. In Chrome, open the three-dot menu and choose 'Install app' or 'Add to Home screen'. Then follow the instructions to add Reebok to your phone.");
 }
 if("serviceWorker" in navigator && location.protocol==="https:"){
  window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
