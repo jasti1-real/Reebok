@@ -18,14 +18,14 @@
   <div id="registerForm"><h2>Create your account</h2><p class="sub">Register with your details to get started.</p>
    <div class="field"><label>Username</label><input id="regName" placeholder="Enter username" autocomplete="username"></div>
    <div class="field"><label>Telephone number</label><input id="regPhone" placeholder="e.g. 0700000000" inputmode="tel"></div>
-   <div class="field"><label>Password</label><div class="password-wrap"><input id="regPass" type="password" placeholder="Create password" autocomplete="new-password"><button type="button" class="toggle-password" onclick="togglePassword('regPass',this)">Show</button></div></div>
-   <div class="field"><label>Confirm password</label><div class="password-wrap"><input id="regConfirm" type="password" placeholder="Confirm password"><button type="button" class="toggle-password" onclick="togglePassword('regConfirm',this)">Show</button></div></div>
+   <div class="field"><label>Password</label><div class="password-wrap"><input id="regPass" type="password" placeholder="Create password" autocomplete="new-password"><button type="button" class="toggle-password" data-password-target="regPass">Show</button></div></div>
+   <div class="field"><label>Confirm password</label><div class="password-wrap"><input id="regConfirm" type="password" placeholder="Confirm password"><button type="button" class="toggle-password" data-password-target="regConfirm">Show</button></div></div>
    <div class="field"><label>Referral code (optional)</label><input id="regRef" placeholder="Enter invitation code"></div>
    <button class="primary full" onclick="register()">Create account</button><p class="switch">Already registered? <button type="button" id="switchToLogin" onclick="showAuth('login')">Log in</button></p>
   </div>
   <div id="loginForm" class="hidden"><h2>Welcome back</h2><p class="sub">Log in to your Reebok account.</p>
    <div class="field"><label>Username or telephone number</label><input id="loginUser" placeholder="Username or phone number" autocomplete="username"></div>
-   <div class="field"><label>Password</label><div class="password-wrap"><input id="loginPass" type="password" placeholder="Enter password" autocomplete="current-password"><button type="button" class="toggle-password" onclick="togglePassword('loginPass',this)">Show</button></div></div>
+   <div class="field"><label>Password</label><div class="password-wrap"><input id="loginPass" type="password" placeholder="Enter password" autocomplete="current-password"><button type="button" class="toggle-password" data-password-target="loginPass">Show</button></div></div>
    <button class="primary full" onclick="login()">Log in</button><p class="switch">New to Reebok? <button type="button" id="switchToRegister" onclick="showAuth('register')">Create account</button></p>
   </div><p id="authMsg" class="fine"></p><p class="fine">Reebok account access is being prepared. Payment features remain disabled until provider checks are complete.</p>
  </div></section>
@@ -82,7 +82,8 @@ async function api(path, options={}) {
  if(!res.ok) throw new Error(data.error||"Request failed.");
  return data;
 }
-function togglePassword(id,button){const input=$(id);if(!input)return;const showing=input.type==="password";input.type=showing?"text":"password";button.textContent=showing?"Hide":"Show";button.setAttribute("aria-label",showing?"Hide password":"Show password");}
+function togglePassword(id,button){const input=$(id);if(!input||!button)return;const showing=input.type==="password";input.type=showing?"text":"password";button.textContent=showing?"Hide":"Show";button.setAttribute("aria-label",showing?"Hide password":"Show password");}
+document.addEventListener("click",event=>{const button=event.target.closest(".toggle-password[data-password-target]");if(!button)return;event.preventDefault();togglePassword(button.dataset.passwordTarget,button);});
 function showAuth(which){
  const register=$("registerForm"),login=$("loginForm"),message=$("authMsg");
  if(!register||!login||!message)return;
@@ -213,7 +214,7 @@ function uploadProfile(e){
  img.src=objectUrl;
 }
 function openPassword(){
- $("modalRoot").innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>Change password</h3><p class="muted">Confirm your current password, then choose a new password of at least 10 characters.</p><form onsubmit="submitPassword(event)"><div class="field"><label>Current password</label><div class="password-wrap"><input id="currentPassword" type="password" autocomplete="current-password" required><button type="button" class="toggle-password" onclick="togglePassword('currentPassword',this)">Show</button></div></div><div class="field"><label>New password</label><div class="password-wrap"><input id="newPassword" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="toggle-password" onclick="togglePassword('newPassword',this)">Show</button></div></div><div class="field"><label>Confirm new password</label><div class="password-wrap"><input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="toggle-password" onclick="togglePassword('confirmNewPassword',this)">Show</button></div></div><p id="passwordMsg" class="fine" role="status"></p><div class="modal-actions"><button type="button" class="secondary" onclick="closeModal()">Cancel</button><button type="submit" class="primary">Update password</button></div></form></div></div>';
+ $("modalRoot").innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>Change password</h3><p class="muted">Confirm your current password, then choose a new password of at least 10 characters.</p><form onsubmit="submitPassword(event)"><div class="field"><label>Current password</label><div class="password-wrap"><input id="currentPassword" type="password" autocomplete="current-password" required><button type="button" class="toggle-password" data-password-target="currentPassword">Show</button></div></div><div class="field"><label>New password</label><div class="password-wrap"><input id="newPassword" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="toggle-password" data-password-target="newPassword">Show</button></div></div><div class="field"><label>Confirm new password</label><div class="password-wrap"><input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="toggle-password" data-password-target="confirmNewPassword">Show</button></div></div><p id="passwordMsg" class="fine" role="status"></p><div class="modal-actions"><button type="button" class="secondary" onclick="closeModal()">Cancel</button><button type="submit" class="primary">Update password</button></div></form></div></div>';
 }
 async function submitPassword(event){
  event.preventDefault();
