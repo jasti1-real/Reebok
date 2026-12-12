@@ -200,7 +200,7 @@ function previewPayment(){
  const phone=String($("moneyPhone")?.value||"").trim();
  const output=$("paymentPreview");
  if(!Number.isSafeInteger(amount)||amount<10000||amount>10000000){if(output)output.textContent="Enter an amount between UGX 10,000 and UGX 10,000,000.";return;}
- if(!/^\\+?[0-9\\s-]{9,16}$/.test(phone)){if(output)output.textContent="Enter a valid mobile money number.";return;}
+ if(!/^\+?[0-9\s-]{9,16}$/.test(phone)){if(output)output.textContent="Enter a valid mobile money number.";return;}
  if(output)output.innerHTML='<p><b>Test payment preview</b></p><p>Amount: '+money(amount)+'</p><p>Number: '+phone.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+'</p><p><b>Status: DEMO ONLY — NOT PAID</b></p><p>No MarzPay request was sent. Your account balance is unchanged.</p>';
 }
 function confirmPackageBuy(productId){
