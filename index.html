@@ -174,7 +174,15 @@ async function requestMoney(){
  catch(e){alert(e.message);}
 }
 function closeModal(){$("modalRoot").innerHTML="";}
-function logout(){sessionToken="";currentUser=null;localStorage.removeItem("reebok_api_token");$("app").classList.add("hidden");$("auth").classList.remove("hidden");showAuth("login");}
+async function logout(){
+ const token=sessionToken;
+ try{
+  if(token) await api("/api/logout",{method:"POST",body:"{}"});
+ }catch(error){console.warn("Server logout could not be confirmed:",error.message);}
+ sessionToken="";currentUser=null;totals={};products=[];myPurchases=[];
+ localStorage.removeItem("reebok_api_token");
+ $("app").classList.add("hidden");$("auth").classList.remove("hidden");showAuth("login");
+}
 function profileStorageKey(){return currentUser?.id?"reebok_profile_"+currentUser.id:null;}
 function showSavedProfile(){
  const key=profileStorageKey();if(!key)return;
