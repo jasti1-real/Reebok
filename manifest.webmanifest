@@ -1,9 +1,9 @@
 {
-  "id": "/",
+  "id": "/reebok-install-v2",
   "name": "Reebok",
   "short_name": "Reebok",
   "description": "Manage your Reebok account and activity.",
-  "start_url": "/",
+  "start_url": "/?source=reebok-install-v2",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
