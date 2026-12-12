@@ -188,11 +188,20 @@ function renderProducts(){
 function openMoney(type){
  const isWithdraw=type==="withdraw";
  const title=isWithdraw?"Withdraw funds":"Add funds";
- const description=isWithdraw
-  ?"Withdrawals are temporarily unavailable. Reebok must verify eligible available balances, refund rules, payout funding and MarzPay disbursement approval before sending money."
-  :"MarzPay is the only payment provider. Deposits are temporarily unavailable until Reebok verifies the genuine goods or services being paid for, customer terms, refunds and the complete payment flow.";
  const phone=String(currentUser?.phone_e164||"");
- $( "modalRoot" ).innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>'+title+'</h3><p class="muted">'+description+'</p><div class="field"><label>Mobile money number</label><input id="moneyPhone" inputmode="tel" placeholder="+256700000000" value="'+phone.replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"></div><div class="field"><label>Amount (UGX)</label><input id="moneyAmount" type="number" min="'+(isWithdraw?2000:10000)+'" max="10000000" inputmode="numeric" placeholder="Minimum '+(isWithdraw?"2,000":"10,000")+'"></div><p class="notice">'+(isWithdraw?"No payout will be submitted until the balance and MarzPay payout route are verified.":"No MarzPay payment request will be sent until the deposit purpose, customer terms and refund process are verified.")+'</p><div class="modal-actions"><button class="secondary" onclick="closeModal()">Close</button><button class="primary" disabled>'+(isWithdraw?"Withdrawals unavailable":"Deposits unavailable")+'</button></div></div></div>';
+ const safePhone=phone.replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+ const body=isWithdraw
+  ?'<p class="muted">Withdrawals are unavailable. No payout will be submitted in this test screen.</p><div class="field"><label>Mobile money number</label><input id="moneyPhone" inputmode="tel" value="'+safePhone+'" placeholder="+256700000000"></div><div class="field"><label>Amount (UGX)</label><input id="moneyAmount" type="number" min="2000" max="10000000" inputmode="numeric" placeholder="Minimum 2,000"></div><p class="notice">Test screen only. Real withdrawals are disabled.</p><div class="modal-actions"><button class="secondary" onclick="closeModal()">Close</button><button class="primary" disabled>Withdrawals unavailable</button></div>'
+  :'<p class="muted">MarzPay payment preview. This test does not contact MarzPay, charge a phone, or add money to your balance.</p><div class="field"><label>Mobile money number</label><input id="moneyPhone" inputmode="tel" autocomplete="tel" value="'+safePhone+'" placeholder="+256700000000"></div><div class="field"><label>Amount (UGX)</label><input id="moneyAmount" type="number" min="10000" max="10000000" inputmode="numeric" placeholder="Minimum 10,000"></div><p class="notice">TEST MODE — no real payment request will be sent and no wallet balance will change.</p><div id="paymentPreview" class="fine" aria-live="polite"></div><div class="modal-actions"><button class="secondary" onclick="closeModal()">Close</button><button class="primary" onclick="previewPayment()">Preview test payment</button></div>';
+ $("modalRoot").innerHTML='<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal"><h3>'+title+'</h3>'+body+'</div></div>';
+}
+function previewPayment(){
+ const amount=Number($("moneyAmount")?.value);
+ const phone=String($("moneyPhone")?.value||"").trim();
+ const output=$("paymentPreview");
+ if(!Number.isSafeInteger(amount)||amount<10000||amount>10000000){if(output)output.textContent="Enter an amount between UGX 10,000 and UGX 10,000,000.";return;}
+ if(!/^\\+?[0-9\\s-]{9,16}$/.test(phone)){if(output)output.textContent="Enter a valid mobile money number.";return;}
+ if(output)output.innerHTML='<p><b>Test payment preview</b></p><p>Amount: '+money(amount)+'</p><p>Number: '+phone.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+'</p><p><b>Status: DEMO ONLY — NOT PAID</b></p><p>No MarzPay request was sent. Your account balance is unchanged.</p>';
 }
 function confirmPackageBuy(productId){
  const p=products.find(x=>Number(x.id)===Number(productId));
