@@ -33,6 +33,7 @@
 <div id="app" class="app hidden">
  <header class="topbar"><div class="brand">ree<span>book</span></div><div class="top-actions"><span class="muted" id="topUser">Welcome</span><div class="avatar" id="topAvatar">R</div></div></header>
  <main class="container">
+  <div id="dashboardNotice" class="notice hidden" role="status" aria-live="polite"></div>
   <nav class="tabs"><button class="tab active" data-tab="home" onclick="go('home')">Home</button><button class="tab" data-tab="products" onclick="go('products')">Products</button><button class="tab" data-tab="referrals" onclick="go('referrals')">Referrals</button><button class="tab" data-tab="account" onclick="go('account')">Account</button></nav>
   <section id="homePage">
    <div class="welcome"><div><p class="muted" style="margin:0">Your dashboard</p><h1>Welcome, <span id="welcomeName">there</span> 👋</h1></div><span class="muted" id="today"></span></div>
@@ -114,10 +115,23 @@ async function login(){
  catch(e){authMessage(e.message);button.disabled=false;button.textContent="Log in";}
 }
 function setSession(d){sessionToken=d.token;localStorage.setItem("reebok_api_token",sessionToken);currentUser=d.user;openApp();}
-function openApp(){$("auth").classList.add("hidden");$("app").classList.remove("hidden");loadDashboard().catch(e=>alert(e.message));}
+function dashboardMessage(message,withRetry=false){
+ const notice=$("dashboardNotice");if(!notice)return;
+ notice.classList.remove("hidden");notice.innerHTML="";
+ const label=document.createElement("span");label.textContent=message;notice.appendChild(label);
+ if(withRetry){const retry=document.createElement("button");retry.type="button";retry.className="secondary";retry.textContent="Try again";retry.style.marginLeft="10px";retry.addEventListener("click",()=>loadDashboard());notice.appendChild(retry);}
+}
+function openApp(){$("auth").classList.add("hidden");$("app").classList.remove("hidden");loadDashboard();}
 async function loadDashboard(){
- const [me,catalog]=await Promise.all([api("/api/me"),api("/api/products")]);
- currentUser=me.user;totals=me.totals||{};products=catalog.products||[];myPurchases=me.purchases||[];render(me.transactions||[]);
+ dashboardMessage("Loading your account…");
+ try{
+  const [me,catalog]=await Promise.all([api("/api/me"),api("/api/products")]);
+  currentUser=me.user;totals=me.totals||{};products=catalog.products||[];myPurchases=me.purchases||[];render(me.transactions||[]);
+  $("dashboardNotice").classList.add("hidden");
+ }catch(error){
+  dashboardMessage("We couldn't load your account. Check your connection and try again. "+(error.message||""),true);
+  throw error;
+ }
 }
 function render(transactions=[]){
  if(!currentUser)return;
@@ -251,6 +265,6 @@ async function installApp(){
 if("serviceWorker" in navigator && location.protocol==="https:"){
  window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
 }
-(async()=>{const ref=new URLSearchParams(location.search).get("ref");if(ref)$("regRef").value=ref;if(sessionToken){try{await loadDashboard();$("auth").classList.add("hidden");$("app").classList.remove("hidden");}catch{sessionToken="";localStorage.removeItem("reebok_api_token");}}})();
+(async()=>{const ref=new URLSearchParams(location.search).get("ref");if(ref)$("regRef").value=ref;if(sessionToken){try{$("auth").classList.add("hidden");$("app").classList.remove("hidden");await loadDashboard();}catch{sessionToken="";localStorage.removeItem("reebok_api_token");$("app").classList.add("hidden");$("auth").classList.remove("hidden");}}})();
 </script>
 </body></html>
